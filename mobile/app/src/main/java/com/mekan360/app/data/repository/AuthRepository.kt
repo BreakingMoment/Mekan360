@@ -1,0 +1,76 @@
+package com.mekan360.app.data.repository
+
+import com.mekan360.app.data.model.Profile
+import com.mekan360.app.data.model.UserRole
+import com.mekan360.app.data.remote.SupabaseClientProvider
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.postgrest.from
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+class AuthRepository {
+
+    private val client = SupabaseClientProvider.client
+
+    // 1. Yeni kullanıcı kaydı (Faz 2'deki trigger otomatik Profile oluşturur)
+    suspend fun signUp(
+        email: String,
+        password: String,
+        fullName: String,
+        phone: String? = null,
+        role: UserRole = UserRole.BUYER
+    ): Result<Unit> = runCatching {
+        client.auth.signUpWith(Email) {
+            this.email = email
+            this.password = password
+            data = buildJsonObject {
+                put("full_name", fullName)
+                if (!phone.isNullOrBlank()) put("phone", phone)
+                put("role", role.name.lowercase())
+            }
+        }
+    }
+
+    // 2. E-posta + şifre ile giriş yap ve kullanıcının profilini getir
+    suspend fun signIn(email: String, password: String): Result<Profile> = runCatching {
+        client.auth.signInWith(Email) {
+            this.email = email
+            this.password = password
+        }
+        getCurrentProfile().getOrThrow() ?: error("Profil bulunamadı")
+    }
+
+    // 3. Çıkış yap
+    suspend fun signOut(): Result<Unit> = runCatching {
+        client.auth.signOut()
+    }
+
+    // 4. O an giriş yapmış kullanıcının profilini veritabanından çek
+    suspend fun getCurrentProfile(): Result<Profile?> = runCatching {
+        val userId = client.auth.currentUserOrNull()?.id ?: return@runCatching null
+        client.from("profiles")
+            .select {
+                filter {
+                    eq("id", userId)
+                }
+            }
+            .decodeSingleOrNull<Profile>()
+    }
+
+    // 5. Kullanıcının kendi ad/telefon bilgisini güncelle
+    suspend fun updateProfile(fullName: String, phone: String?): Result<Profile> = runCatching {
+        val userId = client.auth.currentUserOrNull()?.id ?: error("Oturum açık değil")
+        client.from("profiles")
+            .update({
+                set("full_name", fullName)
+                set("phone", phone)
+            }) {
+                filter {
+                    eq("id", userId)
+                }
+                select()
+            }
+            .decodeSingle<Profile>()
+    }
+}
