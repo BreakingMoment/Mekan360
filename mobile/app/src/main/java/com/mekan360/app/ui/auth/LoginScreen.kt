@@ -1,14 +1,9 @@
 package com.mekan360.app.ui.auth
 
-import android.R
-import android.service.autofill.OnClickAction
-import android.widget.Button
-import android.widget.Space
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -18,11 +13,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.focusModifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.modifier.modifierLocalOf
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.DeleteSurroundingTextCommand
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -31,13 +23,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mekan360.app.model.UserRole
 import com.mekan360.app.ui.theme.*
-import java.nio.channels.Selector
-import java.security.Key
 
 @Composable
 fun LoginScreen(
     initialRole: UserRole = UserRole.USER,
-    onLoginSuccess: (email: String, role: UserRole) -> Unit = { _, _ -> },
+    isLoading: Boolean = false,
+    serverError: String? = null,
+    infoMessage: String? = null,
+    onLoginClick: (email: String, password: String, role: UserRole) -> Unit = { _, _, _ -> },
+    onClearMessages: () -> Unit = {},
     onGuestContinue: () -> Unit = {},
     onNavigateToRegister: () -> Unit = {},
     onForgotPasswordClick: () -> Unit = {}
@@ -46,9 +40,10 @@ fun LoginScreen(
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var validationError by remember { mutableStateOf<String?>(null) }
 
     val isAdmin = selectedRole == UserRole.ADMIN
+    val displayedError = validationError ?: serverError
 
     val inputColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = BackGroundWhite,
@@ -58,7 +53,7 @@ fun LoginScreen(
         cursorColor = BrandInk
     )
 
-    Scaffold (
+    Scaffold(
         containerColor = BackGroundWhite,
         bottomBar = {
             Column(
@@ -97,7 +92,9 @@ fun LoginScreen(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = BrandTerracotta,
-                            modifier = Modifier.clickable { onNavigateToRegister() }
+                            modifier = Modifier.clickable(enabled = !isLoading) {
+                                onNavigateToRegister()
+                            }
                         )
                     }
                 }
@@ -167,8 +164,11 @@ fun LoginScreen(
                     title = "Kullanıcı",
                     selected = !isAdmin,
                     onClick = {
-                        selectedRole = UserRole.USER
-                        errorMessage = null
+                        if (!isLoading) {
+                            selectedRole = UserRole.USER
+                            validationError = null
+                            onClearMessages()
+                        }
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -176,8 +176,11 @@ fun LoginScreen(
                     title = "Yönetici",
                     selected = isAdmin,
                     onClick = {
-                        selectedRole = UserRole.ADMIN
-                        errorMessage = null
+                        if (!isLoading) {
+                            selectedRole = UserRole.ADMIN
+                            validationError = null
+                            onClearMessages()
+                        }
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -185,9 +188,9 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(28.dp))
 
-            //E-posta
+            // E-posta
             Text(
-                text = if(isAdmin) "Yönetici e-posta" else "E-posta",
+                text = if (isAdmin) "Yönetici e-posta" else "E-posta",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 color = TextMain
@@ -197,8 +200,10 @@ fun LoginScreen(
                 value = email,
                 onValueChange = {
                     email = it
-                    errorMessage = null
+                    validationError = null
+                    onClearMessages()
                 },
+                enabled = !isLoading,
                 placeholder = {
                     Text(
                         text = "E-posta adresinizi girin",
@@ -213,24 +218,26 @@ fun LoginScreen(
             )
             Spacer(modifier = Modifier.height(20.dp))
 
-            //şifre
+            // Şifre
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
-            ){
+            ) {
                 Text(
                     text = "Şifre",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     color = TextMain
                 )
-                if (!isAdmin){
+                if (!isAdmin) {
                     Text(
                         text = "Şifremi Unuttum",
                         fontSize = 13.sp,
                         color = TextMuted,
-                        modifier = Modifier.clickable { onForgotPasswordClick() }
+                        modifier = Modifier.clickable(enabled = !isLoading) {
+                            onForgotPasswordClick()
+                        }
                     )
                 }
             }
@@ -239,13 +246,15 @@ fun LoginScreen(
                 value = password,
                 onValueChange = {
                     password = it
-                    errorMessage = null
+                    validationError = null
+                    onClearMessages()
                 },
+                enabled = !isLoading,
                 placeholder = {
                     Text("Şifrenizi girin", color = TextMuted)
                 },
                 trailingIcon = {
-                    TextButton(onClick = {passwordVisible = !passwordVisible }) {
+                    TextButton(onClick = { passwordVisible = !passwordVisible }) {
                         Text(
                             text = if (passwordVisible) "Gizle" else "Göster",
                             fontSize = 13.sp,
@@ -257,7 +266,7 @@ fun LoginScreen(
                 singleLine = true,
                 visualTransformation = if (passwordVisible) {
                     VisualTransformation.None
-                }else {
+                } else {
                     PasswordVisualTransformation()
                 },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -265,32 +274,45 @@ fun LoginScreen(
                 colors = inputColors,
                 modifier = Modifier.fillMaxWidth()
             )
-            if (errorMessage != null){
+
+            if (displayedError != null) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = errorMessage!!,
+                    text = displayedError,
                     fontSize = 13.sp,
                     color = DangerRed
                 )
             }
+
+            if (infoMessage != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = infoMessage,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = BrandInk
+                )
+            }
+
             Spacer(modifier = Modifier.height(28.dp))
 
-            //Giriş butonu
+            // Giriş butonu
             Button(
                 onClick = {
                     when {
                         email.isBlank() || !email.contains("@") -> {
-                            errorMessage = "Geçerli bir e-posta adresi girin."
+                            validationError = "Geçerli bir e-posta adresi girin."
                         }
                         password.length < 6 -> {
-                            errorMessage = "Şifre en az 6 karakter olmalı. "
+                            validationError = "Şifre en az 6 karakter olmalı."
                         }
                         else -> {
-                            errorMessage = null
-                            onLoginSuccess(email.trim(), selectedRole)
+                            validationError = null
+                            onLoginClick(email.trim(), password, selectedRole)
                         }
                     }
                 },
+                enabled = !isLoading,
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = BrandInk,
@@ -300,17 +322,26 @@ fun LoginScreen(
                     .fillMaxWidth()
                     .height(52.dp)
             ) {
-                Text(
-                    text = if(isAdmin) "Yönetici girişi yap" else "Giriş yap",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Text(
+                        text = if (isAdmin) "Yönetici girişi yap" else "Giriş yap",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
 
             if (!isAdmin) {
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedButton(
                     onClick = onGuestContinue,
+                    enabled = !isLoading,
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, BorderSubtle),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = TextMain),
@@ -348,17 +379,18 @@ private fun RoleTab(
             Text(
                 text = title,
                 fontSize = 14.sp,
-                fontWeight = if(selected) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = if (selected) TextMain else TextMuted
             )
         }
     }
 }
+
 @Preview(name = "Kullanıcı Girişi", showBackground = true, showSystemUi = true)
 @Composable
-fun UserLoginPreview(){
+fun UserLoginPreview() {
     Mekan360Theme {
-        LoginScreen ( initialRole = UserRole.USER )
+        LoginScreen(initialRole = UserRole.USER)
     }
 }
 
@@ -366,6 +398,6 @@ fun UserLoginPreview(){
 @Composable
 fun AdminLoginPreview() {
     Mekan360Theme {
-        LoginScreen ( initialRole = UserRole.ADMIN )
+        LoginScreen(initialRole = UserRole.ADMIN)
     }
 }
