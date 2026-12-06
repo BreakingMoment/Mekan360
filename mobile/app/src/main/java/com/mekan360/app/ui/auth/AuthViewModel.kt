@@ -147,6 +147,33 @@ class AuthViewModel(
         }
     }
 
+    fun resetPassword(email: String, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(isLoading = true, errorMessage = null, infoMessage = null)
+            }
+            authRepository.resetPassword(email).onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        infoMessage = "Şifre sıfırlama bağlantısı e-posta adresinize gönderildi."
+                    )
+                }
+                onSuccess()
+            }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = mapErrorMessage(error)
+
+                        )
+
+                    }
+                }
+        }
+    }
+
     fun continueAsGuest() {
         _uiState.update {
             it.copy(isGuest = true, errorMessage = null, infoMessage = null)
@@ -166,17 +193,23 @@ class AuthViewModel(
         return when {
             raw.contains("Invalid login credentials", ignoreCase = true) ->
                 "E-posta veya şifre hatalı."
+
             raw.contains("Email not confirmed", ignoreCase = true) ->
                 "E-posta adresiniz henüz doğrulanmamış. Gelen kutunuzu kontrol edin."
+
             raw.contains("User already registered", ignoreCase = true) ->
                 "Bu e-posta adresi zaten kayıtlı."
+
             raw.contains("permission denied", ignoreCase = true) ->
                 "Veritabanı erişim yetkisi hatası oluştu."
+
             raw.contains("Unable to resolve host", ignoreCase = true) ||
                     raw.contains("timeout", ignoreCase = true) ->
                 "Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin."
+
             raw.contains("Profil bulunamadı", ignoreCase = true) ->
                 "Kullanıcı profili veritabanında bulunamadı."
+
             else -> "İşlem sırasında bir hata oluştu. Lütfen tekrar deneyin."
         }
     }

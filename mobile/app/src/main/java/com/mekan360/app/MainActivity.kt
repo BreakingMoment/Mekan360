@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
             Mekan360Theme {
                 val uiState by authViewModel.uiState.collectAsState()
                 var showRegisterDialog by remember { mutableStateOf(false) }
+                var showForgotPasswordDialog by remember { mutableStateOf(false) }
 
                 when {
                     uiState.isCheckingSession -> {
@@ -64,7 +65,8 @@ class MainActivity : ComponentActivity() {
                                 showRegisterDialog = true
                             },
                             onForgotPasswordClick = {
-                                authViewModel.showInfo("Şifre sıfırlama özelliği yakında eklenecek.")
+                                authViewModel.clearMessages()
+                                showForgotPasswordDialog = true
                             }
                         )
 
@@ -79,6 +81,19 @@ class MainActivity : ComponentActivity() {
                                         fullName = fullName,
                                         phone = phone,
                                         onSuccess = { showRegisterDialog = false }
+                                    )
+                                }
+                            )
+                        }
+
+                        if (showForgotPasswordDialog) {
+                            ForgotPasswordDialog(
+                                isLoading = uiState.isLoading,
+                                onDismiss = { showForgotPasswordDialog = false },
+                                onSend = { email ->
+                                    authViewModel.resetPassword(
+                                        email = email,
+                                        onSuccess = { showForgotPasswordDialog = false }
                                     )
                                 }
                             )
@@ -188,6 +203,57 @@ private fun QuickRegisterDialog(
                 }
             ) {
                 Text(if (isLoading) "Kaydediliyor..." else "Kayıt Ol")
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !isLoading, onClick = onDismiss) {
+                Text("İptal")
+            }
+        }
+    )
+}
+
+@Composable
+private fun ForgotPasswordDialog(
+    isLoading: Boolean,
+    onDismiss: () -> Unit,
+    onSend: (email: String) -> Unit
+) {
+    var email by remember { mutableStateOf("") }
+    var localError by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = { if (!isLoading) onDismiss() },
+        title = { Text("Şifre Sıfırlama") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Kayıtlı e-posta adresinizi girin, sıfırlama bağlantısı gönderelim.",
+                    fontSize = 13.sp
+                )
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it; localError = null },
+                    label = { Text("E-posta") },
+                    singleLine = true
+                )
+                if (localError != null) {
+                    Text(text = localError!!, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !isLoading,
+                onClick = {
+                    if (email.isBlank() || !email.contains("@")) {
+                        localError = "Geçerli bir e-posta adresi girin."
+                    } else {
+                        onSend(email.trim())
+                    }
+                }
+            ) {
+                Text(if (isLoading) "Gönderiliyor..." else "Gönder")
             }
         },
         dismissButton = {

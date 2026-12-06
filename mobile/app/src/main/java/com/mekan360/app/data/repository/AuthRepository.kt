@@ -73,4 +73,9 @@ class AuthRepository {
             }
             .decodeSingle<Profile>()
     }
+
+    // 6. Şifre sıfırlama e-postası gönder
+    suspend fun resetPassword(email: String): Result<Unit> = runCatching {
+        client.auth.resetPasswordForEmail(email.trim())
+    }
 }
