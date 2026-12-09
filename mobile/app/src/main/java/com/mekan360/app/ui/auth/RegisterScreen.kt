@@ -23,7 +23,10 @@ import com.mekan360.app.ui.theme.*
 
 @Composable
 fun RegisterScreen(
-    onRegisterSuccess: (fullName: String, email: String, phone: String) -> Unit = { _, _, _ -> },
+    isLoading: Boolean = false,
+    serverError: String? = null,
+    onRegisterClick: (fullName: String, email: String, phone: String, password: String) -> Unit = { _, _, _, _ -> },
+    onClearMessages: () -> Unit = {},
     onBackToLogin: () -> Unit = {}
 ) {
     var fullName by remember { mutableStateOf("") }
@@ -33,7 +36,9 @@ fun RegisterScreen(
     var confirmPassword by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var termsAccepted by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    val displayedError = validationError ?: serverError
 
     val inputColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = BackGroundWhite,
@@ -75,7 +80,9 @@ fun RegisterScreen(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = BrandTerracotta,
-                        modifier = Modifier.clickable { onBackToLogin() }
+                        modifier = Modifier.clickable(enabled = !isLoading) {
+                            onBackToLogin()
+                        }
                     )
                 }
             }
@@ -98,7 +105,7 @@ fun RegisterScreen(
                 fontWeight = FontWeight.Medium,
                 color = TextMuted,
                 modifier = Modifier
-                    .clickable { onBackToLogin() }
+                    .clickable(enabled = !isLoading) { onBackToLogin() }
                     .padding(vertical = 6.dp)
             )
 
@@ -127,8 +134,10 @@ fun RegisterScreen(
                 value = fullName,
                 onValueChange = {
                     fullName = it
-                    errorMessage = null
+                    validationError = null
+                    onClearMessages()
                 },
+                enabled = !isLoading,
                 placeholder = { Text("Adınız ve soyadınız", color = TextMuted) },
                 singleLine = true,
                 shape = RoundedCornerShape(10.dp),
@@ -150,8 +159,10 @@ fun RegisterScreen(
                 value = email,
                 onValueChange = {
                     email = it
-                    errorMessage = null
+                    validationError = null
+                    onClearMessages()
                 },
+                enabled = !isLoading,
                 placeholder = { Text("E-posta adresinizi girin", color = TextMuted) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
@@ -175,9 +186,11 @@ fun RegisterScreen(
                 onValueChange = {
                     if (it.length <= 15) {
                         phone = it
-                        errorMessage = null
+                        validationError = null
+                        onClearMessages()
                     }
                 },
+                enabled = !isLoading,
                 placeholder = { Text("05XX XXX XX XX", color = TextMuted) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -200,11 +213,16 @@ fun RegisterScreen(
                 value = password,
                 onValueChange = {
                     password = it
-                    errorMessage = null
+                    validationError = null
+                    onClearMessages()
                 },
+                enabled = !isLoading,
                 placeholder = { Text("En az 6 karakter", color = TextMuted) },
                 trailingIcon = {
-                    TextButton(onClick = { passwordVisible = !passwordVisible }) {
+                    TextButton(
+                        enabled = !isLoading,
+                        onClick = { passwordVisible = !passwordVisible }
+                    ) {
                         Text(
                             text = if (passwordVisible) "Gizle" else "Göster",
                             fontSize = 13.sp,
@@ -239,8 +257,10 @@ fun RegisterScreen(
                 value = confirmPassword,
                 onValueChange = {
                     confirmPassword = it
-                    errorMessage = null
+                    validationError = null
+                    onClearMessages()
                 },
+                enabled = !isLoading,
                 placeholder = { Text("Şifrenizi tekrar girin", color = TextMuted) },
                 singleLine = true,
                 visualTransformation = if (passwordVisible) {
@@ -261,16 +281,19 @@ fun RegisterScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable {
+                    .clickable(enabled = !isLoading) {
                         termsAccepted = !termsAccepted
-                        errorMessage = null
+                        validationError = null
+                        onClearMessages()
                     }
             ) {
                 Checkbox(
                     checked = termsAccepted,
+                    enabled = !isLoading,
                     onCheckedChange = {
                         termsAccepted = it
-                        errorMessage = null
+                        validationError = null
+                        onClearMessages()
                     },
                     colors = CheckboxDefaults.colors(
                         checkedColor = BrandInk,
@@ -285,10 +308,10 @@ fun RegisterScreen(
                 )
             }
 
-            if (errorMessage != null) {
+            if (displayedError != null) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = errorMessage!!,
+                    text = displayedError,
                     fontSize = 13.sp,
                     color = DangerRed
                 )
@@ -302,29 +325,35 @@ fun RegisterScreen(
                     val digitsOnly = phone.filter { it.isDigit() }
                     when {
                         fullName.trim().length < 3 -> {
-                            errorMessage = "Ad soyad en az 3 karakter olmalıdır."
+                            validationError = "Ad soyad en az 3 karakter olmalıdır."
                         }
                         email.isBlank() || !email.contains("@") -> {
-                            errorMessage = "Geçerli bir e-posta adresi girin."
+                            validationError = "Geçerli bir e-posta adresi girin."
                         }
                         digitsOnly.length < 10 -> {
-                            errorMessage = "Geçerli bir telefon numarası girin."
+                            validationError = "Geçerli bir telefon numarası girin."
                         }
                         password.length < 6 -> {
-                            errorMessage = "Şifre en az 6 karakter olmalıdır."
+                            validationError = "Şifre en az 6 karakter olmalıdır."
                         }
                         password != confirmPassword -> {
-                            errorMessage = "Girilen şifreler eşleşmiyor."
+                            validationError = "Girilen şifreler eşleşmiyor."
                         }
                         !termsAccepted -> {
-                            errorMessage = "Devam etmek için üyelik koşullarını onaylayın."
+                            validationError = "Devam etmek için üyelik koşullarını onaylayın."
                         }
                         else -> {
-                            errorMessage = null
-                            onRegisterSuccess(fullName.trim(), email.trim(), phone.trim())
+                            validationError = null
+                            onRegisterClick(
+                                fullName.trim(),
+                                email.trim(),
+                                phone.trim(),
+                                password
+                            )
                         }
                     }
                 },
+                enabled = !isLoading,
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = BrandInk,
@@ -334,11 +363,19 @@ fun RegisterScreen(
                     .fillMaxWidth()
                     .height(52.dp)
             ) {
-                Text(
-                    text = "Hesap oluştur",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Text(
+                        text = "Hesap oluştur",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(28.dp))
