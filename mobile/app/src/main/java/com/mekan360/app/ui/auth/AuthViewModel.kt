@@ -199,6 +199,9 @@ class AuthViewModel(
 
             raw.contains("User already registered", ignoreCase = true) ->
                 "Bu e-posta adresi zaten kayıtlı."
+            raw.contains("rate limit", ignoreCase = true) ||
+                    raw.contains("over_email_send_rate_limit", ignoreCase = true) ->
+                "Çok fazla e-posta isteği gönderildi. Lütfen biraz bekleyip tekrar deneyin."
 
             raw.contains("permission denied", ignoreCase = true) ->
                 "Veritabanı erişim yetkisi hatası oluştu."

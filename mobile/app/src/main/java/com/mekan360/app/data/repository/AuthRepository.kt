@@ -76,6 +76,9 @@ class AuthRepository {
 
     // 6. Şifre sıfırlama e-postası gönder
     suspend fun resetPassword(email: String): Result<Unit> = runCatching {
-        client.auth.resetPasswordForEmail(email.trim())
+        client.auth.resetPasswordForEmail(
+            email = email.trim(),
+            redirectUrl = "https://breakingmoment.github.io/Mekan360/reset-password.html"
+        )
     }
 }
