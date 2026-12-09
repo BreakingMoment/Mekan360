@@ -121,7 +121,7 @@ class AuthViewModel(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            infoMessage = "Kayıt başarılı! E-posta ve şifrenizle giriş yapabilirsiniz."
+                            infoMessage = "Kayıt başarılı! Lütfen e-postanıza gelen doğrulama bağlantısına tıkladıktan sonra giriş yapın."
                         )
                     }
                     onSuccess()

@@ -21,7 +21,10 @@ class AuthRepository {
         phone: String? = null,
         role: UserRole = UserRole.BUYER
     ): Result<Unit> = runCatching {
-        client.auth.signUpWith(Email) {
+        client.auth.signUpWith(
+            provider = Email,
+            redirectUrl = "https://breakingmoment.github.io/Mekan360/verified.html"
+        ) {
             this.email = email
             this.password = password
             data = buildJsonObject {
