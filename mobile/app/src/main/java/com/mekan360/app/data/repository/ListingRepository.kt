@@ -1,0 +1,164 @@
+package com.mekan360.app.data.repository
+
+import com.mekan360.app.data.model.Listing
+import com.mekan360.app.data.model.ListingFilter
+import com.mekan360.app.data.model.ListingImage
+import com.mekan360.app.data.model.ListingStatus
+import com.mekan360.app.data.remote.SupabaseClientProvider
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.Order
+
+class ListingRepository(
+    private val storageRepository: StorageRepository = StorageRepository()
+) {
+
+    private val client = SupabaseClientProvider.client
+
+    // 1. Aktif ilanları filtreleyerek ve en yeniden eskiye sıralayarak getir
+    suspend fun getListings(
+        filter: ListingFilter = ListingFilter()
+    ): Result<List<Listing>> = runCatching {
+        client.from("listings")
+            .select {
+                filter {
+                    eq("status", "active")
+
+                    filter.city?.takeIf { it.isNotBlank() }?.let {
+                        ilike("city", "%${it.trim()}%")
+                    }
+                    filter.district?.takeIf { it.isNotBlank() }?.let {
+                        ilike("district", "%${it.trim()}%")
+                    }
+                    filter.listingType?.let {
+                        eq("listing_type", it.name.lowercase())
+                    }
+                    filter.propertyType?.let {
+                        eq("property_type", it.name.lowercase())
+                    }
+                    filter.minPrice?.let {
+                        gte("price", it)
+                    }
+                    filter.maxPrice?.let {
+                        lte("price", it)
+                    }
+                    filter.roomCount?.takeIf { it.isNotBlank() }?.let {
+                        eq("room_count", it.trim())
+                    }
+                    filter.heatingType?.takeIf { it.isNotBlank() }?.let {
+                        ilike("heating_type", "%${it.trim()}%")
+                    }
+                    filter.maxBuildingAge?.let {
+                        lte("building_age", it)
+                    }
+                    filter.searchQuery?.takeIf { it.isNotBlank() }?.let { query ->
+                        val pattern = "%${query.trim()}%"
+                        or {
+                            ilike("title", pattern)
+                            ilike("district", pattern)
+                            ilike("city", pattern)
+                        }
+                    }
+                }
+                order("created_at", Order.DESCENDING)
+            }
+            .decodeList<Listing>()
+    }
+
+    // 2. Tek bir ilanın detayını ID ile getir
+    suspend fun getListingById(listingId: String): Result<Listing?> = runCatching {
+        client.from("listings")
+            .select {
+                filter {
+                    eq("id", listingId)
+                }
+            }
+            .decodeSingleOrNull<Listing>()
+    }
+
+    // 3. Bir ilanın tüm fotoğraflarını sırasıyla getir
+    suspend fun getListingImages(listingId: String): Result<List<ListingImage>> = runCatching {
+        client.from("listing_images")
+            .select {
+                filter {
+                    eq("listing_id", listingId)
+                }
+                order("display_order", Order.ASCENDING)
+            }
+            .decodeList<ListingImage>()
+    }
+
+    // 4. Giriş yapmış satıcının kendi tüm ilanlarını getir
+    suspend fun getMyListings(): Result<List<Listing>> = runCatching {
+        val userId = client.auth.currentUserOrNull()?.id
+            ?: error("Oturum açık değil")
+
+        client.from("listings")
+            .select {
+                filter {
+                    eq("seller_id", userId)
+                }
+                order("created_at", Order.DESCENDING)
+            }
+            .decodeList<Listing>()
+    }
+
+    // 5. Yeni ilan oluştur (+ varsa fotoğraflarını Storage ve DB'ye kaydet)
+    suspend fun createListing(
+        listing: Listing,
+        imageBytesList: List<ByteArray> = emptyList()
+    ): Result<Listing> = runCatching {
+        val userId = client.auth.currentUserOrNull()?.id
+            ?: error("İlan eklemek için giriş yapmalısınız")
+
+        val listingToInsert = listing.copy(id = null, sellerId = userId)
+
+        val createdListing = client.from("listings")
+            .insert(listingToInsert) {
+                select()
+            }
+            .decodeSingle<Listing>()
+
+        val createdId = createdListing.id ?: error("İlan ID alınamadı")
+
+        if (imageBytesList.isNotEmpty()) {
+            val imageRecords = imageBytesList.mapIndexed { index, bytes ->
+                val url = storageRepository.uploadListingImage(createdId, bytes).getOrThrow()
+                ListingImage(
+                    listingId = createdId,
+                    imageUrl = url,
+                    displayOrder = index,
+                    isCover = index == 0
+                )
+            }
+            client.from("listing_images").insert(imageRecords)
+        }
+
+        createdListing
+    }
+
+    // 6. İlan durumunu değiştir (ACTIVE / SOLD / RENTED)
+    suspend fun updateListingStatus(
+        listingId: String,
+        status: ListingStatus
+    ): Result<Unit> = runCatching {
+        client.from("listings")
+            .update({
+                set("status", status.name.lowercase())
+            }) {
+                filter {
+                    eq("id", listingId)
+                }
+            }
+    }
+
+    // 7. İlanı sil (CASCADE sayesinde fotoğraflar/favoriler/randevular da temizlenir)
+    suspend fun deleteListing(listingId: String): Result<Unit> = runCatching {
+        client.from("listings")
+            .delete {
+                filter {
+                    eq("id", listingId)
+                }
+            }
+    }
+}

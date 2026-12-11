@@ -55,6 +55,7 @@ data class Listing(
     val roomCount: String? = null,
     @SerialName("area_sqm")
     val areaSqm: Int? = null,
+    val floor: String? = null,
     @SerialName("building_age")
     val buildingAge: Int? = null,
     @SerialName("balcony_count")

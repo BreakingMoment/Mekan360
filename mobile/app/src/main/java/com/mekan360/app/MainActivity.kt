@@ -36,6 +36,7 @@ import com.mekan360.app.ui.auth.AuthViewModel
 import com.mekan360.app.ui.auth.LoginScreen
 import com.mekan360.app.ui.auth.RegisterScreen
 import com.mekan360.app.ui.home.HomeScreen
+import com.mekan360.app.ui.home.HomeViewModel
 import com.mekan360.app.ui.theme.Mekan360Theme
 
 class MainActivity : ComponentActivity() {
@@ -44,10 +45,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         val authViewModel = ViewModelProvider(this)[AuthViewModel::class.java]
+        val homeViewModel = ViewModelProvider(this)[HomeViewModel::class.java]
 
         setContent {
             Mekan360Theme {
                 val uiState by authViewModel.uiState.collectAsState()
+                val homeUiState by homeViewModel.uiState.collectAsState()
                 var showRegisterScreen by remember { mutableStateOf(false) }
                 var showForgotPasswordDialog by remember { mutableStateOf(false) }
                 var showProfileDialog by remember { mutableStateOf(false) }
@@ -71,6 +74,7 @@ class MainActivity : ComponentActivity() {
 
                         HomeScreen(
                             userRole = uiRole,
+                            listings = homeUiState.listings,
                             onProfileClick = { showProfileDialog = true }
                         )
 
