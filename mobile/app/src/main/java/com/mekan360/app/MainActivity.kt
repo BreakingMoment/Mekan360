@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.mekan360.app.model.UserRole
+import com.mekan360.app.model.sampleListings
+import com.mekan360.app.ui.addlisting.AddListingScreen
 import com.mekan360.app.ui.auth.LoginScreen
 import com.mekan360.app.ui.auth.RegisterScreen
 import com.mekan360.app.ui.home.HomeScreen
@@ -22,6 +24,7 @@ class MainActivity : ComponentActivity() {
             Mekan360Theme {
                 var currentScreen by remember { mutableStateOf("login") }
                 var currentRole by remember { mutableStateOf(UserRole.USER) }
+                var listings by remember { mutableStateOf(sampleListings) }
 
                 when (currentScreen) {
                     "login" -> LoginScreen(
@@ -41,7 +44,16 @@ class MainActivity : ComponentActivity() {
                     )
                     "home" -> HomeScreen(
                         userRole = currentRole,
+                        listings = listings,
+                        onAddListingClick = { currentScreen = "add_listing" },
                         onProfileClick = { currentScreen = "login" }
+                    )
+                    "add_listing" -> AddListingScreen(
+                        onBackClick = { currentScreen = "home" },
+                        onPublishListing = { newListing ->
+                            listings = listOf(newListing) + listings
+                            currentScreen = "home"
+                        }
                     )
                 }
             }
