@@ -32,11 +32,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
 import com.mekan360.app.data.model.UserRole as DbUserRole
 import com.mekan360.app.model.UserRole as UiUserRole
+import com.mekan360.app.ui.addlisting.AddListingScreen
 import com.mekan360.app.ui.auth.AuthViewModel
 import com.mekan360.app.ui.auth.LoginScreen
 import com.mekan360.app.ui.auth.RegisterScreen
 import com.mekan360.app.ui.home.HomeScreen
 import com.mekan360.app.ui.home.HomeViewModel
+import com.mekan360.app.ui.profile.ProfileScreen
 import com.mekan360.app.ui.theme.Mekan360Theme
 
 class MainActivity : ComponentActivity() {
@@ -53,7 +55,7 @@ class MainActivity : ComponentActivity() {
                 val homeUiState by homeViewModel.uiState.collectAsState()
                 var showRegisterScreen by remember { mutableStateOf(false) }
                 var showForgotPasswordDialog by remember { mutableStateOf(false) }
-                var showProfileDialog by remember { mutableStateOf(false) }
+                var activeMainScreen by remember { mutableStateOf("home") }
 
                 when {
                     uiState.isCheckingSession -> {
@@ -72,48 +74,55 @@ class MainActivity : ComponentActivity() {
                             UiUserRole.USER
                         }
 
-                        HomeScreen(
-                            userRole = uiRole,
-                            listings = homeUiState.listings,
-                            onProfileClick = { showProfileDialog = true }
-                        )
+                        when (activeMainScreen) {
+                            "add_listing" -> {
+                                BackHandler { activeMainScreen = "home" }
+                                AddListingScreen(
+                                    onBackClick = { activeMainScreen = "home" },
+                                    onPublishListing = { newListing ->
+                                        homeViewModel.publishListing(
+                                            uiListing = newListing,
+                                            onSuccess = { activeMainScreen = "home" }
+                                        )
+                                    }
+                                )
+                            }
 
-                        if (showProfileDialog) {
-                            AlertDialog(
-                                onDismissRequest = { showProfileDialog = false },
-                                title = {
-                                    Text(if (uiState.isGuest) "Misafir Modu" else "Hesap Bilgileri")
-                                },
-                                text = {
-                                    val profile = uiState.currentProfile
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        if (profile != null) {
-                                            Text("Ad Soyad: ${profile.fullName}")
-                                            Text("Rol: ${profile.role.name}")
-                                            if (!profile.phone.isNullOrBlank()) {
-                                                Text("Telefon: ${profile.phone}")
-                                            }
-                                        } else {
-                                            Text("Üye olmadan ilanlara göz atıyorsunuz.")
-                                        }
+                            "profile" -> {
+                                BackHandler { activeMainScreen = "home" }
+                                ProfileScreen(
+                                    userRole = uiRole,
+                                    fullName = uiState.currentProfile?.fullName.orEmpty(),
+                                    email = if (uiState.isGuest) "" else uiState.currentEmail,
+                                    phone = uiState.currentProfile?.phone.orEmpty(),
+                                    totalListingCount = homeUiState.listings.size,
+                                    onHomeClick = { activeMainScreen = "home" },
+                                    onAddListingClick = { activeMainScreen = "add_listing" },
+                                    onLoginClick = {
+                                        activeMainScreen = "home"
+                                        showRegisterScreen = false
+                                        authViewModel.signOut()
+                                    },
+                                    onRegisterClick = {
+                                        activeMainScreen = "home"
+                                        showRegisterScreen = true
+                                        authViewModel.signOut()
+                                    },
+                                    onLogoutClick = {
+                                        activeMainScreen = "home"
+                                        authViewModel.signOut()
                                     }
-                                },
-                                confirmButton = {
-                                    Button(
-                                        onClick = {
-                                            showProfileDialog = false
-                                            authViewModel.signOut()
-                                        }
-                                    ) {
-                                        Text(if (uiState.isGuest) "Giriş Ekranına Dön" else "Çıkış Yap")
-                                    }
-                                },
-                                dismissButton = {
-                                    TextButton(onClick = { showProfileDialog = false }) {
-                                        Text("Kapat")
-                                    }
-                                }
-                            )
+                                )
+                            }
+
+                            else -> {
+                                HomeScreen(
+                                    userRole = uiRole,
+                                    listings = homeUiState.listings,
+                                    onAddListingClick = { activeMainScreen = "add_listing" },
+                                    onProfileClick = { activeMainScreen = "profile" }
+                                )
+                            }
                         }
                     }
 
@@ -149,10 +158,14 @@ class MainActivity : ComponentActivity() {
                             serverError = if (showForgotPasswordDialog) null else uiState.errorMessage,
                             infoMessage = uiState.infoMessage,
                             onLoginClick = { email, password, role ->
+                                activeMainScreen = "home"
                                 authViewModel.signIn(email, password, role)
                             },
                             onClearMessages = { authViewModel.clearMessages() },
-                            onGuestContinue = { authViewModel.continueAsGuest() },
+                            onGuestContinue = {
+                                activeMainScreen = "home"
+                                authViewModel.continueAsGuest()
+                            },
                             onNavigateToRegister = {
                                 authViewModel.clearMessages()
                                 showRegisterScreen = true
