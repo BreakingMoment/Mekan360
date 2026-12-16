@@ -21,7 +21,7 @@ class AuthRepository {
         phone: String? = null,
         role: UserRole = UserRole.BUYER
     ): Result<Unit> = runCatching {
-        client.auth.signUpWith(
+        val user = client.auth.signUpWith(
             provider = Email,
             redirectUrl = "https://breakingmoment.github.io/Mekan360/verified.html"
         ) {
@@ -32,6 +32,9 @@ class AuthRepository {
                 if (!phone.isNullOrBlank()) put("phone", phone)
                 put("role", role.name.lowercase())
             }
+        }
+        if (user != null && user.identities.isNullOrEmpty()) {
+            error("User already registered")
         }
     }
 
@@ -84,4 +87,7 @@ class AuthRepository {
             redirectUrl = "https://breakingmoment.github.io/Mekan360/reset-password.html"
         )
     }
+
+    // 7. Oturumu açık kullanıcının e-posta adresini döndür
+    fun getCurrentUserEmail(): String? = client.auth.currentUserOrNull()?.email
 }

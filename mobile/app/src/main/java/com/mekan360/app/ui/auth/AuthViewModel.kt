@@ -30,7 +30,8 @@ class AuthViewModel(
                     _uiState.update {
                         it.copy(
                             isCheckingSession = false,
-                            currentProfile = profile
+                            currentProfile = profile,
+                            currentEmail = authRepository.getCurrentUserEmail().orEmpty()
                         )
                     }
                 }
@@ -75,6 +76,7 @@ class AuthViewModel(
                         it.copy(
                             isLoading = false,
                             currentProfile = profile,
+                            currentEmail = authRepository.getCurrentUserEmail().orEmpty(),
                             isGuest = false,
                             errorMessage = null
                         )

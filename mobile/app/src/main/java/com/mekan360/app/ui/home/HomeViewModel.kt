@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mekan360.app.data.model.Listing as DbListing
 import com.mekan360.app.data.model.ListingType as DbListingType
+import com.mekan360.app.data.model.PropertyType as DbPropertyType
 import com.mekan360.app.data.repository.ListingRepository
 import com.mekan360.app.model.Listing as UiListing
 import com.mekan360.app.model.ListingType as UiListingType
@@ -53,6 +54,46 @@ class HomeViewModel(
                         it.copy(
                             isLoading = false,
                             errorMessage = error.message ?: "İlanlar yüklenemedi."
+                        )
+                    }
+                }
+        }
+    }
+
+    fun publishListing(uiListing: UiListing, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+
+            val dbListing = DbListing(
+                sellerId = "",
+                title = uiListing.title,
+                price = uiListing.priceValue.toDouble(),
+                listingType = if (uiListing.type == UiListingType.SALE) {
+                    DbListingType.SALE
+                } else {
+                    DbListingType.RENT
+                },
+                propertyType = DbPropertyType.APARTMENT,
+                roomCount = uiListing.rooms,
+                areaSqm = uiListing.areaSqm,
+                floor = uiListing.floor,
+                city = uiListing.city,
+                district = uiListing.district,
+                tour360Url = if (uiListing.has360Tour) "pending-360-tour" else null
+            )
+
+            listingRepository.createListing(dbListing)
+                .onSuccess {
+                    Log.d("HomeViewModel", "Yeni ilan Supabase'e eklendi: ${it.id}")
+                    loadListings()
+                    onSuccess()
+                }
+                .onFailure { error ->
+                    Log.e("HomeViewModel", "Ilan eklenemedi", error)
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = error.message ?: "İlan eklenemedi."
                         )
                     }
                 }
