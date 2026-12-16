@@ -14,6 +14,7 @@ import com.mekan360.app.ui.addlisting.AddListingScreen
 import com.mekan360.app.ui.auth.LoginScreen
 import com.mekan360.app.ui.auth.RegisterScreen
 import com.mekan360.app.ui.home.HomeScreen
+import com.mekan360.app.ui.profile.ProfileScreen
 import com.mekan360.app.ui.theme.Mekan360Theme
 
 class MainActivity : ComponentActivity() {
@@ -24,15 +25,22 @@ class MainActivity : ComponentActivity() {
             Mekan360Theme {
                 var currentScreen by remember { mutableStateOf("login") }
                 var currentRole by remember { mutableStateOf(UserRole.USER) }
+                var currentEmail by remember { mutableStateOf("") }
+                var currentFullName by remember { mutableStateOf("") }
+                var currentPhone by remember { mutableStateOf("") }
                 var listings by remember { mutableStateOf(sampleListings) }
 
                 when (currentScreen) {
                     "login" -> LoginScreen(
-                        onLoginSuccess = { _, role ->
+                        onLoginSuccess = { email, role ->
+                            currentEmail = email
                             currentRole = role
                             currentScreen = "home"
                         },
                         onGuestContinue = {
+                            currentEmail = ""
+                            currentFullName = ""
+                            currentPhone = ""
                             currentRole = UserRole.USER
                             currentScreen = "home"
                         },
@@ -40,19 +48,42 @@ class MainActivity : ComponentActivity() {
                     )
                     "register" -> RegisterScreen(
                         onBackToLogin = { currentScreen = "login" },
-                        onRegisterSuccess = { _, _, _ -> currentScreen = "login" }
+                        onRegisterSuccess = { fullName, email, phone ->
+                            currentFullName = fullName
+                            currentEmail = email
+                            currentPhone = phone
+                            currentScreen = "login"
+                        }
                     )
                     "home" -> HomeScreen(
                         userRole = currentRole,
                         listings = listings,
                         onAddListingClick = { currentScreen = "add_listing" },
-                        onProfileClick = { currentScreen = "login" }
+                        onProfileClick = { currentScreen = "profile" }
                     )
                     "add_listing" -> AddListingScreen(
                         onBackClick = { currentScreen = "home" },
                         onPublishListing = { newListing ->
                             listings = listOf(newListing) + listings
                             currentScreen = "home"
+                        }
+                    )
+                    "profile" -> ProfileScreen(
+                        userRole = currentRole,
+                        fullName = currentFullName,
+                        email = currentEmail,
+                        phone = currentPhone,
+                        totalListingCount = listings.size,
+                        onHomeClick = { currentScreen = "home" },
+                        onAddListingClick = { currentScreen = "add_listing" },
+                        onLoginClick = { currentScreen = "login" },
+                        onRegisterClick = { currentScreen = "register" },
+                        onLogoutClick = {
+                            currentEmail = ""
+                            currentFullName = ""
+                            currentPhone = ""
+                            currentRole = UserRole.USER
+                            currentScreen = "login"
                         }
                     )
                 }
