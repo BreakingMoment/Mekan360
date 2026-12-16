@@ -23,6 +23,13 @@ import androidx.compose.ui.unit.sp
 import com.mekan360.app.model.Listing
 import com.mekan360.app.model.ListingType
 import com.mekan360.app.ui.theme.*
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import com.mekan360.app.ui.components.LocalUriImage
 
 private val roomOptions = listOf("1+1", "2+1", "3+1", "4+1", "Diğer")
 private val tourRoomOptions = listOf("Salon", "Mutfak", "Yatak Odası", "Banyo", "Balkon")
@@ -41,7 +48,16 @@ fun AddListingScreen(
     var customRoom by remember { mutableStateOf("") }
     var areaInput by remember { mutableStateOf("") }
     var floor by remember { mutableStateOf("") }
-    var photoCount by remember { mutableStateOf(0) }
+    var selectedPhotoUris by remember { mutableStateOf<List<String>>(emptyList()) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            val newUris = uris.map { it.toString() }
+            selectedPhotoUris = (selectedPhotoUris + newUris).distinct().take(10)
+        }
+    }
     var has360Tour by remember { mutableStateOf(true) }
     var selectedTourRooms by remember { mutableStateOf(setOf("Salon", "Mutfak")) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -189,7 +205,8 @@ fun AddListingScreen(
                                         areaSqm = parsedArea,
                                         floor = floor.trim(),
                                         has360Tour = has360Tour,
-                                        coverTintHex = 0xFFE3E5E0
+                                        coverTintHex = 0xFFE3E5E0,
+                                        photoUris = selectedPhotoUris
                                     )
                                     onPublishListing(newListing)
                                 }
@@ -429,42 +446,107 @@ fun AddListingScreen(
             FieldLabel("İlan fotoğrafları")
             Spacer(modifier = Modifier.height(8.dp))
             Surface(
-                onClick = { photoCount = (photoCount + 1).coerceAtMost(10) },
-                color = SurfaceMuted,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, BorderSubtle),
-                modifier = Modifier.fillMaxWidth()
+                    onClick = {
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+            color = SurfaceMuted,
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, BorderSubtle),
+            modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = if (photoCount == 0) "+ Fotoğraf seç" else "$photoCount fotoğraf seçildi",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = TextMain
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "En fazla 10 fotoğraf eklenebilir",
-                            fontSize = 12.sp,
-                            color = TextMuted
-                        )
-                    }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = if (selectedPhotoUris.isEmpty()) {
+                            "+ Galeriden fotoğraf seç"
+                        } else {
+                            "${selectedPhotoUris.size} fotoğraf seçildi (Daha fazla ekle)"
+                        },
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextMain
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "En fazla 10 fotoğraf eklenebilir",
+                        fontSize = 12.sp,
+                        color = TextMuted
+                    )
+                }
 
-                    if (photoCount > 0) {
-                        Text(
-                            text = "Temizle",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = BrandTerracotta,
-                            modifier = Modifier.clickable { photoCount = 0 }
-                        )
+                if (selectedPhotoUris.isNotEmpty()) {
+                    Text(
+                        text = "Temizle",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = BrandTerracotta,
+                        modifier = Modifier.clickable { selectedPhotoUris = emptyList() }
+                    )
+                }
+            }
+        }
+
+            if (selectedPhotoUris.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    itemsIndexed(selectedPhotoUris) { index, uri ->
+                        Box(
+                            modifier = Modifier
+                                .size(88.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                        ) {
+                            LocalUriImage(
+                                uriString = uri,
+                                contentDescription = "Seçilen fotoğraf ${index + 1}",
+                                modifier = Modifier.fillMaxSize()
+                            )
+
+                            if (index == 0) {
+                                Surface(
+                                    color = BrandInk.copy(alpha = 0.8f),
+                                    shape = RoundedCornerShape(4.dp),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(5.dp)
+                                ) {
+                                    Text(
+                                        text = "Kapak",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(5.dp)
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(BrandInk.copy(alpha = 0.78f))
+                                    .clickable {
+                                        selectedPhotoUris = selectedPhotoUris.filterNot { it == uri }
+                                    }
+                            ) {
+                                Text(
+                                    text = "×",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                        }
                     }
                 }
             }

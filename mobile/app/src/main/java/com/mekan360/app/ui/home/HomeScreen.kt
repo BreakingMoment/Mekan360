@@ -26,6 +26,7 @@ import com.mekan360.app.model.ListingType
 import com.mekan360.app.model.UserRole
 import com.mekan360.app.model.sampleListings
 import com.mekan360.app.ui.theme.*
+import com.mekan360.app.ui.components.LocalUriImage
 
 private enum class HomeFilter(val label: String) {
     ALL("Tümü"),
@@ -389,19 +390,28 @@ private fun ListingCard(
                     .fillMaxWidth()
                     .height(176.dp)
                     .background(Color(listing.coverTintHex))
-                    .padding(12.dp)
             ) {
-                Text(
-                    text = "Fotoğraf alanı",
-                    fontSize = 12.sp,
-                    color = BrandInk.copy(alpha = 0.35f),
-                    modifier = Modifier.align(Alignment.Center)
-                )
-
+                if (listing.photoUris.isNotEmpty()) {
+                    LocalUriImage(
+                        uriString = listing.photoUris.first(),
+                        contentDescription = listing.title,
+                        modifier = Modifier.fillMaxSize(),
+                        placeholderColor = Color(listing.coverTintHex)
+                    )
+                } else {
+                    Text(
+                        text = "Fotoğraf alanı",
+                        fontSize = 12.sp,
+                        color = BrandInk.copy(alpha = 0.35f),
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.align(Alignment.TopStart)
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(12.dp)
                 ) {
                     Surface(
                         color = BrandInk,
@@ -435,11 +445,12 @@ private fun ListingCard(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp)
                         .size(34.dp)
                         .clip(CircleShape)
                         .background(BackGroundWhite.copy(alpha = 0.92f))
                         .clickable { onFavoriteToggle() }
-                        .align(Alignment.TopEnd)
                 ) {
                     Text(
                         text = if (isFavorite) "♥" else "♡",

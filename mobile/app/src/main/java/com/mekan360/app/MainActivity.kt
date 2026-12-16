@@ -1,5 +1,8 @@
 package com.mekan360.app
-
+import com.mekan360.app.model.Listing
+import com.mekan360.app.model.sampleListings
+import com.mekan360.app.ui.addlisting.AddListingScreen
+import com.mekan360.app.ui.detail.ListingDetailScreen
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -41,11 +44,19 @@ import com.mekan360.app.ui.home.HomeViewModel
 import com.mekan360.app.ui.profile.ProfileScreen
 import com.mekan360.app.ui.theme.Mekan360Theme
 
+private const val UI_DEMO_MODE = true // Gerçek Supabase akışına dönmek için false yap
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-
+        if (UI_DEMO_MODE) {
+            setContent {
+                Mekan360Theme {
+                    Mekan360DemoApp()
+                }
+            }
+            return
+        }
         val authViewModel = ViewModelProvider(this)[AuthViewModel::class.java]
         val homeViewModel = ViewModelProvider(this)[HomeViewModel::class.java]
 
@@ -264,4 +275,131 @@ private fun ForgotPasswordDialog(
             }
         }
     )
+
+}
+@Composable
+private fun Mekan360DemoApp() {
+    var loggedInRole by remember { mutableStateOf<UiUserRole?>(null) }
+    var loggedInEmail by remember { mutableStateOf("") }
+    var isGuest by remember { mutableStateOf(false) }
+
+    var showRegisterScreen by remember { mutableStateOf(false) }
+    var showAddListingScreen by remember { mutableStateOf(false) }
+    var selectedListing by remember { mutableStateOf<Listing?>(null) }
+    var showProfileDialog by remember { mutableStateOf(false) }
+    var infoMessage by remember { mutableStateOf<String?>(null) }
+
+    var listings by remember { mutableStateOf(sampleListings) }
+    var favoriteIds by remember { mutableStateOf(setOf<String>()) }
+
+    when {
+        // 1. İlan Ekleme Ekranı
+        showAddListingScreen -> {
+            BackHandler { showAddListingScreen = false }
+            AddListingScreen(
+                onBackClick = { showAddListingScreen = false },
+                onPublishListing = { newListing ->
+                    listings = listOf(newListing) + listings
+                    showAddListingScreen = false
+                }
+            )
+        }
+
+        // 2. İlan Detay Ekranı
+        selectedListing != null -> {
+            val current = selectedListing!!
+            BackHandler { selectedListing = null }
+            ListingDetailScreen(
+                listing = current,
+                userRole = loggedInRole ?: UiUserRole.USER,
+                isFavorite = current.id in favoriteIds,
+                onBackClick = { selectedListing = null },
+                onFavoriteToggle = {
+                    favoriteIds = if (current.id in favoriteIds) {
+                        favoriteIds - current.id
+                    } else {
+                        favoriteIds + current.id
+                    }
+                },
+                onDeleteListingClick = {
+                    listings = listings.filterNot { it.id == current.id }
+                    selectedListing = null
+                }
+            )
+        }
+
+        // 3. Ana Sayfa (Giriş yapıldıysa veya misafirse)
+        loggedInRole != null || isGuest -> {
+            HomeScreen(
+                userRole = loggedInRole ?: UiUserRole.USER,
+                listings = listings,
+                onListingClick = { clicked -> selectedListing = clicked },
+                onAddListingClick = { showAddListingScreen = true },
+                onProfileClick = { showProfileDialog = true }
+            )
+
+            if (showProfileDialog) {
+                AlertDialog(
+                    onDismissRequest = { showProfileDialog = false },
+                    title = { Text(if (isGuest) "Misafir Modu (Demo)" else "Demo Hesap") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (isGuest) {
+                                Text("Üye olmadan ilanlara göz atıyorsunuz.")
+                            } else {
+                                Text("E-posta: $loggedInEmail")
+                                Text("Rol: ${if (loggedInRole == UiUserRole.ADMIN) "Yönetici" else "Kullanıcı"}")
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                showProfileDialog = false
+                                loggedInRole = null
+                                isGuest = false
+                            }
+                        ) {
+                            Text("Çıkış Yap")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showProfileDialog = false }) {
+                            Text("Kapat")
+                        }
+                    }
+                )
+            }
+        }
+
+        // 4. Kayıt Ekranı
+        showRegisterScreen -> {
+            BackHandler { showRegisterScreen = false }
+            RegisterScreen(
+                onBackToLogin = { showRegisterScreen = false },
+                onRegisterClick = { _, email, _, _ ->
+                    infoMessage = "Demo kayıt tamamlandı ($email). Şimdi giriş yapabilirsin."
+                    showRegisterScreen = false
+                }
+            )
+        }
+
+        // 5. Giriş Ekranı
+        else -> {
+            LoginScreen(
+                infoMessage = infoMessage,
+                onClearMessages = { infoMessage = null },
+                onLoginClick = { email, _, role ->
+                    loggedInEmail = email
+                    loggedInRole = role
+                    isGuest = false
+                },
+                onGuestContinue = {
+                    isGuest = true
+                    loggedInRole = null
+                },
+                onNavigateToRegister = { showRegisterScreen = true }
+            )
+        }
+    }
 }

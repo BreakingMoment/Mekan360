@@ -20,7 +20,8 @@ data class Listing(
     val areaSqm: Int,
     val floor: String,
     val has360Tour: Boolean,
-    val coverTintHex: Long
+    val coverTintHex: Long,
+    val photoUris: List<String> = emptyList()
 )
 
 val sampleListings = listOf(
