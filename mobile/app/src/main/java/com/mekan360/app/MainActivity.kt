@@ -1,9 +1,9 @@
 package com.mekan360.app
+
+import android.os.Bundle
 import com.mekan360.app.model.Listing
 import com.mekan360.app.model.sampleListings
-import com.mekan360.app.ui.addlisting.AddListingScreen
 import com.mekan360.app.ui.detail.ListingDetailScreen
-import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -44,7 +44,7 @@ import com.mekan360.app.ui.home.HomeViewModel
 import com.mekan360.app.ui.profile.ProfileScreen
 import com.mekan360.app.ui.theme.Mekan360Theme
 
-private const val UI_DEMO_MODE = true // Gerçek Supabase akışına dönmek için false yap
+private const val UI_DEMO_MODE = false // Gerçek Supabase akışına dönmek için false yap
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
                 var showRegisterScreen by remember { mutableStateOf(false) }
                 var showForgotPasswordDialog by remember { mutableStateOf(false) }
                 var activeMainScreen by remember { mutableStateOf("home") }
+                var selectedListing by remember { mutableStateOf<Listing?>(null) }
 
                 when {
                     uiState.isCheckingSession -> {
@@ -85,8 +86,27 @@ class MainActivity : ComponentActivity() {
                             UiUserRole.USER
                         }
 
-                        when (activeMainScreen) {
-                            "add_listing" -> {
+                        when {
+                            selectedListing != null -> {
+                                val current = selectedListing!!
+                                BackHandler { selectedListing = null }
+                                ListingDetailScreen(
+                                    listing = current,
+                                    userRole = uiRole,
+                                    onBackClick = { selectedListing = null },
+                                    onChangeStatusClick = { newStatus ->
+                                        homeViewModel.updateListingStatus(current.id, newStatus)
+                                    },
+                                    onDeleteListingClick = {
+                                        homeViewModel.deleteListing(
+                                            listingId = current.id,
+                                            onSuccess = { selectedListing = null }
+                                        )
+                                    }
+                                )
+                            }
+
+                            activeMainScreen == "add_listing" -> {
                                 BackHandler { activeMainScreen = "home" }
                                 AddListingScreen(
                                     onBackClick = { activeMainScreen = "home" },
@@ -99,7 +119,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
 
-                            "profile" -> {
+                            activeMainScreen == "profile" -> {
                                 BackHandler { activeMainScreen = "home" }
                                 ProfileScreen(
                                     userRole = uiRole,
@@ -130,6 +150,7 @@ class MainActivity : ComponentActivity() {
                                 HomeScreen(
                                     userRole = uiRole,
                                     listings = homeUiState.listings,
+                                    onListingClick = { clicked -> selectedListing = clicked },
                                     onAddListingClick = { activeMainScreen = "add_listing" },
                                     onProfileClick = { activeMainScreen = "profile" }
                                 )

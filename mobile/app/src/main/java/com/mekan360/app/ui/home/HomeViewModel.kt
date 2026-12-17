@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mekan360.app.data.model.Listing as DbListing
+import com.mekan360.app.data.model.ListingStatus as DbListingStatus
 import com.mekan360.app.data.model.ListingType as DbListingType
 import com.mekan360.app.data.model.PropertyType as DbPropertyType
 import com.mekan360.app.data.repository.ListingRepository
@@ -96,6 +97,34 @@ class HomeViewModel(
                             errorMessage = error.message ?: "İlan eklenemedi."
                         )
                     }
+                }
+        }
+    }
+
+    fun updateListingStatus(listingId: String, statusLabel: String) {
+        viewModelScope.launch {
+            val dbStatus = when (statusLabel) {
+                "Satıldı" -> DbListingStatus.SOLD
+                "Kiralandı" -> DbListingStatus.RENTED
+                else -> DbListingStatus.ACTIVE
+            }
+            listingRepository.updateListingStatus(listingId, dbStatus)
+                .onSuccess { loadListings() }
+                .onFailure { error ->
+                    Log.e("HomeViewModel", "Durum guncellenemedi", error)
+                }
+        }
+    }
+
+    fun deleteListing(listingId: String, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            listingRepository.deleteListing(listingId)
+                .onSuccess {
+                    loadListings()
+                    onSuccess()
+                }
+                .onFailure { error ->
+                    Log.e("HomeViewModel", "Ilan silinemedi", error)
                 }
         }
     }
