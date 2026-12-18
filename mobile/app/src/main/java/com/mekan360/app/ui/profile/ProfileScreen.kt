@@ -28,8 +28,11 @@ fun ProfileScreen(
     email: String = "",
     phone: String = "",
     totalListingCount: Int = 0,
+    archivedListingCount: Int = 0,
     onHomeClick: () -> Unit = {},
     onAddListingClick: () -> Unit = {},
+    onMyActiveListingsClick: () -> Unit = {},
+    onArchivedListingsClick: () -> Unit = {},
     onAppointmentsClick: () -> Unit = {},
     onLoginClick: () -> Unit = {},
     onRegisterClick: () -> Unit = {},
@@ -295,6 +298,16 @@ fun ProfileScreen(
                         ProfileActionRow(
                             title = "Yeni ilan ekle",
                             onClick = onAddListingClick
+                        )
+                        ProfileDivider()
+                        ProfileActionRow(
+                            title = "Aktif ilanlarım ($totalListingCount)",
+                            onClick = onMyActiveListingsClick
+                        )
+                        ProfileDivider()
+                        ProfileActionRow(
+                            title = "Geçmiş ilanlarım ($archivedListingCount)",
+                            onClick = onArchivedListingsClick
                         )
                         ProfileDivider()
                     }

@@ -12,7 +12,9 @@ import androidx.lifecycle.viewModelScope
 import com.mekan360.app.data.model.Listing as DbListing
 import com.mekan360.app.data.model.ListingStatus as DbListingStatus
 import com.mekan360.app.data.model.ListingType as DbListingType
+import com.mekan360.app.data.model.Profile
 import com.mekan360.app.data.model.PropertyType as DbPropertyType
+import com.mekan360.app.data.repository.AuthRepository
 import com.mekan360.app.data.repository.FavoriteRepository
 import com.mekan360.app.data.repository.ListingRepository
 import com.mekan360.app.model.Listing as UiListing
@@ -31,13 +33,15 @@ import java.util.Locale
 data class HomeUiState(
     val isLoading: Boolean = false,
     val listings: List<UiListing> = emptyList(),
+    val archivedListings: List<UiListing> = emptyList(),
     val favoriteIds: Set<String> = emptySet(),
     val errorMessage: String? = null
 )
 
 class HomeViewModel(
     private val listingRepository: ListingRepository = ListingRepository(),
-    private val favoriteRepository: FavoriteRepository = FavoriteRepository()
+    private val favoriteRepository: FavoriteRepository = FavoriteRepository(),
+    private val authRepository: AuthRepository = AuthRepository()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -46,6 +50,30 @@ class HomeViewModel(
     init {
         loadListings()
         loadFavorites()
+        loadArchivedListings()
+    }
+
+    fun loadArchivedListings() {
+        viewModelScope.launch {
+            listingRepository.getArchivedListings()
+                .onSuccess { dbListings ->
+                    val imagesByListing = listingRepository.getAllListingImages()
+                        .getOrDefault(emptyList())
+                        .groupBy { it.listingId }
+                    val profilesById = authRepository.getProfilesByIds(
+                        dbListings.map { it.sellerId }
+                    ).getOrDefault(emptyMap())
+
+                    val uiListings = dbListings.mapIndexed { index, item ->
+                        val urls = imagesByListing[item.id].orEmpty().map { it.imageUrl }
+                        item.toUiListing(index, urls, profilesById[item.sellerId])
+                    }
+                    _uiState.update { it.copy(archivedListings = uiListings) }
+                }
+                .onFailure {
+                    _uiState.update { it.copy(archivedListings = emptyList()) }
+                }
+        }
     }
 
     fun loadFavorites() {
@@ -88,10 +116,13 @@ class HomeViewModel(
                     val imagesByListing = listingRepository.getAllListingImages()
                         .getOrDefault(emptyList())
                         .groupBy { it.listingId }
+                    val profilesById = authRepository.getProfilesByIds(
+                        dbListings.map { it.sellerId }
+                    ).getOrDefault(emptyMap())
 
                     val uiListings = dbListings.mapIndexed { index, item ->
                         val urls = imagesByListing[item.id].orEmpty().map { it.imageUrl }
-                        item.toUiListing(index, urls)
+                        item.toUiListing(index, urls, profilesById[item.sellerId])
                     }
                     _uiState.update {
                         it.copy(isLoading = false, listings = uiListings)
@@ -126,18 +157,23 @@ class HomeViewModel(
             val dbListing = DbListing(
                 sellerId = "",
                 title = uiListing.title,
+                description = uiListing.description.takeIf { it.isNotBlank() },
                 price = uiListing.priceValue.toDouble(),
                 listingType = if (uiListing.type == UiListingType.SALE) {
                     DbListingType.SALE
                 } else {
                     DbListingType.RENT
                 },
-                propertyType = DbPropertyType.APARTMENT,
+                propertyType = mapPropertyTypeLabelToDb(uiListing.propertyTypeLabel),
                 roomCount = uiListing.rooms,
                 areaSqm = uiListing.areaSqm,
                 floor = uiListing.floor,
+                buildingAge = uiListing.buildingAge,
+                balconyCount = uiListing.balconyCount,
+                heatingType = uiListing.heatingType.takeIf { it.isNotBlank() },
                 city = uiListing.city,
                 district = uiListing.district,
+                neighborhood = uiListing.neighborhood.takeIf { it.isNotBlank() },
                 tour360Url = if (uiListing.has360Tour) "pending-360-tour" else null
             )
 
@@ -186,7 +222,79 @@ class HomeViewModel(
         }
     }.getOrNull()
 
-    fun updateListingStatus(listingId: String, statusLabel: String) {
+    fun updateListing(
+        context: Context,
+        listingId: String,
+        uiListing: UiListing,
+        onSuccess: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+
+            val keptUrls = uiListing.photoUris.filter {
+                it.startsWith("http://") || it.startsWith("https://")
+            }
+            val newLocalUris = uiListing.photoUris.filterNot {
+                it.startsWith("http://") || it.startsWith("https://")
+            }
+            val newImageBytesList = withContext(Dispatchers.IO) {
+                newLocalUris.mapNotNull { uriStr ->
+                    readCompressedJpegBytes(context, uriStr)
+                }
+            }
+
+            val dbListing = DbListing(
+                id = listingId,
+                sellerId = "",
+                title = uiListing.title,
+                description = uiListing.description.takeIf { it.isNotBlank() },
+                price = uiListing.priceValue.toDouble(),
+                listingType = if (uiListing.type == UiListingType.SALE) {
+                    DbListingType.SALE
+                } else {
+                    DbListingType.RENT
+                },
+                propertyType = mapPropertyTypeLabelToDb(uiListing.propertyTypeLabel),
+                roomCount = uiListing.rooms,
+                areaSqm = uiListing.areaSqm,
+                floor = uiListing.floor,
+                buildingAge = uiListing.buildingAge,
+                balconyCount = uiListing.balconyCount,
+                heatingType = uiListing.heatingType.takeIf { it.isNotBlank() },
+                city = uiListing.city,
+                district = uiListing.district,
+                neighborhood = uiListing.neighborhood.takeIf { it.isNotBlank() },
+                tour360Url = if (uiListing.has360Tour) "pending-360-tour" else null
+            )
+
+            listingRepository.updateListing(
+                listingId = listingId,
+                updatedListing = dbListing,
+                keptImageUrls = keptUrls,
+                newImageBytesList = newImageBytesList
+            )
+                .onSuccess {
+                    Log.d("HomeViewModel", "Ilan guncellendi: $listingId")
+                    loadListings()
+                    onSuccess()
+                }
+                .onFailure { error ->
+                    Log.e("HomeViewModel", "Ilan guncellenemedi", error)
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = error.message ?: "İlan güncellenemedi."
+                        )
+                    }
+                }
+        }
+    }
+
+    fun updateListingStatus(
+        listingId: String,
+        statusLabel: String,
+        onSuccess: () -> Unit = {}
+    ) {
         viewModelScope.launch {
             val dbStatus = when (statusLabel) {
                 "Satıldı" -> DbListingStatus.SOLD
@@ -194,7 +302,11 @@ class HomeViewModel(
                 else -> DbListingStatus.ACTIVE
             }
             listingRepository.updateListingStatus(listingId, dbStatus)
-                .onSuccess { loadListings() }
+                .onSuccess {
+                    loadListings()
+                    loadArchivedListings()
+                    onSuccess()
+                }
                 .onFailure { error ->
                     Log.e("HomeViewModel", "Durum guncellenemedi", error)
                 }
@@ -206,6 +318,7 @@ class HomeViewModel(
             listingRepository.deleteListing(listingId)
                 .onSuccess {
                     loadListings()
+                    loadArchivedListings()
                     onSuccess()
                 }
                 .onFailure { error ->
@@ -217,7 +330,8 @@ class HomeViewModel(
     // DB modelini (data.model.Listing) UI modeline (model.Listing) çeviren yardımcı fonksiyon
     private fun DbListing.toUiListing(
         index: Int,
-        photoUrls: List<String> = emptyList()
+        photoUrls: List<String> = emptyList(),
+        sellerProfile: Profile? = null
     ): UiListing {
         val tints = listOf(0xFFE6E2DA, 0xFFDDE3E6, 0xFFE2E6DD, 0xFFE8E1DC, 0xFFE0E2E8)
         val priceLong = price.toLong()
@@ -229,13 +343,42 @@ class HomeViewModel(
             type = if (listingType == DbListingType.SALE) UiListingType.SALE else UiListingType.RENT,
             city = city,
             district = district,
+            neighborhood = neighborhood.orEmpty(),
             rooms = roomCount ?: "-",
             areaSqm = areaSqm ?: 0,
             floor = floor ?: "-",
             has360Tour = !tour360Url.isNullOrBlank(),
             coverTintHex = tints[index % tints.size],
-            photoUris = photoUrls
+            photoUris = photoUrls,
+            statusLabel = when (status) {
+                DbListingStatus.SOLD -> "Satıldı"
+                DbListingStatus.RENTED -> "Kiralandı"
+                DbListingStatus.ACTIVE -> "Aktif"
+            },
+            sellerId = sellerId,
+            sellerName = sellerProfile?.fullName.orEmpty(),
+            sellerPhone = sellerProfile?.phone.orEmpty(),
+            description = description.orEmpty(),
+            propertyTypeLabel = mapDbPropertyTypeToLabel(propertyType),
+            buildingAge = buildingAge,
+            balconyCount = balconyCount,
+            heatingType = heatingType.orEmpty(),
+            address = address.orEmpty()
         )
+    }
+
+    private fun mapPropertyTypeLabelToDb(label: String): DbPropertyType = when (label) {
+        "Villa" -> DbPropertyType.VILLA
+        "Arsa" -> DbPropertyType.LAND
+        "Ofis" -> DbPropertyType.OFFICE
+        else -> DbPropertyType.APARTMENT
+    }
+
+    private fun mapDbPropertyTypeToLabel(type: DbPropertyType): String = when (type) {
+        DbPropertyType.VILLA -> "Villa"
+        DbPropertyType.LAND -> "Arsa"
+        DbPropertyType.OFFICE -> "Ofis"
+        DbPropertyType.APARTMENT -> "Daire"
     }
 
     private fun formatPrice(price: Long, type: DbListingType): String {

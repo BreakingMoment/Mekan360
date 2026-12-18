@@ -66,6 +66,7 @@ fun HomeScreen(
             .filter { item ->
                 val matchesSearch = searchQuery.isBlank() ||
                         item.title.contains(searchQuery, ignoreCase = true) ||
+                        item.neighborhood.contains(searchQuery, ignoreCase = true) ||
                         item.district.contains(searchQuery, ignoreCase = true) ||
                         item.city.contains(searchQuery, ignoreCase = true)
 
@@ -488,8 +489,12 @@ private fun ListingCard(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
+                val locationText = listOf(listing.neighborhood, listing.district, listing.city)
+                    .filter { it.isNotBlank() }
+                    .joinToString(", ")
+
                 Text(
-                    text = "${listing.district}, ${listing.city}",
+                    text = locationText,
                     fontSize = 13.sp,
                     color = TextMuted
                 )

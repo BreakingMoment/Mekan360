@@ -42,6 +42,8 @@ import com.mekan360.app.ui.auth.LoginScreen
 import com.mekan360.app.ui.auth.RegisterScreen
 import com.mekan360.app.ui.home.HomeScreen
 import com.mekan360.app.ui.home.HomeViewModel
+import com.mekan360.app.ui.profile.ArchivedListingsScreen
+import com.mekan360.app.ui.profile.MyActiveListingsScreen
 import com.mekan360.app.ui.profile.ProfileScreen
 import com.mekan360.app.ui.theme.Mekan360Theme
 
@@ -68,11 +70,13 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(uiState.currentProfile?.id) {
                     homeViewModel.loadFavorites()
+                    homeViewModel.loadArchivedListings()
                 }
                 var showRegisterScreen by remember { mutableStateOf(false) }
                 var showForgotPasswordDialog by remember { mutableStateOf(false) }
                 var activeMainScreen by remember { mutableStateOf("home") }
                 var selectedListing by remember { mutableStateOf<Listing?>(null) }
+                var editingListing by remember { mutableStateOf<Listing?>(null) }
 
                 when {
                     uiState.isCheckingSession -> {
@@ -90,19 +94,60 @@ class MainActivity : ComponentActivity() {
                         } else {
                             UiUserRole.USER
                         }
+                        val currentUserId = uiState.currentProfile?.id
+                        val myActiveListings = remember(homeUiState.listings, currentUserId) {
+                            if (currentUserId.isNullOrBlank()) {
+                                emptyList()
+                            } else {
+                                homeUiState.listings.filter { it.sellerId == currentUserId }
+                            }
+                        }
 
                         when {
+                            editingListing != null -> {
+                                val target = editingListing!!
+                                BackHandler(enabled = !homeUiState.isLoading) {
+                                    editingListing = null
+                                }
+                                AddListingScreen(
+                                    initialListing = target,
+                                    isSubmitting = homeUiState.isLoading,
+                                    onBackClick = { editingListing = null },
+                                    onPublishListing = { updated ->
+                                        homeViewModel.updateListing(
+                                            context = this@MainActivity,
+                                            listingId = target.id,
+                                            uiListing = updated,
+                                            onSuccess = { editingListing = null }
+                                        )
+                                    }
+                                )
+                            }
+
                             selectedListing != null -> {
                                 val current = selectedListing!!
                                 BackHandler { selectedListing = null }
                                 ListingDetailScreen(
                                     listing = current,
                                     userRole = uiRole,
+                                    currentUserId = currentUserId,
                                     isFavorite = current.id in homeUiState.favoriteIds,
                                     onBackClick = { selectedListing = null },
                                     onFavoriteToggle = { homeViewModel.toggleFavorite(current.id) },
+                                    onEditListingClick = {
+                                        editingListing = current
+                                        selectedListing = null
+                                    },
                                     onChangeStatusClick = { newStatus ->
-                                        homeViewModel.updateListingStatus(current.id, newStatus)
+                                        homeViewModel.updateListingStatus(
+                                            listingId = current.id,
+                                            statusLabel = newStatus,
+                                            onSuccess = {
+                                                if (newStatus == "Satıldı" || newStatus == "Kiralandı") {
+                                                    selectedListing = null
+                                                }
+                                            }
+                                        )
                                     },
                                     onDeleteListingClick = {
                                         homeViewModel.deleteListing(
@@ -114,8 +159,11 @@ class MainActivity : ComponentActivity() {
                             }
 
                             activeMainScreen == "add_listing" -> {
-                                BackHandler { activeMainScreen = "home" }
+                                BackHandler(enabled = !homeUiState.isLoading) {
+                                    activeMainScreen = "home"
+                                }
                                 AddListingScreen(
+                                    isSubmitting = homeUiState.isLoading,
                                     onBackClick = { activeMainScreen = "home" },
                                     onPublishListing = { newListing ->
                                         homeViewModel.publishListing(
@@ -127,6 +175,25 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
 
+                            activeMainScreen == "my_active_listings" -> {
+                                BackHandler { activeMainScreen = "profile" }
+                                MyActiveListingsScreen(
+                                    listings = myActiveListings,
+                                    onBackClick = { activeMainScreen = "profile" },
+                                    onAddListingClick = { activeMainScreen = "add_listing" },
+                                    onListingClick = { clicked -> selectedListing = clicked }
+                                )
+                            }
+
+                            activeMainScreen == "archived_listings" -> {
+                                BackHandler { activeMainScreen = "profile" }
+                                ArchivedListingsScreen(
+                                    archivedListings = homeUiState.archivedListings,
+                                    onBackClick = { activeMainScreen = "profile" },
+                                    onListingClick = { clicked -> selectedListing = clicked }
+                                )
+                            }
+
                             activeMainScreen == "profile" -> {
                                 BackHandler { activeMainScreen = "home" }
                                 ProfileScreen(
@@ -134,9 +201,12 @@ class MainActivity : ComponentActivity() {
                                     fullName = uiState.currentProfile?.fullName.orEmpty(),
                                     email = if (uiState.isGuest) "" else uiState.currentEmail,
                                     phone = uiState.currentProfile?.phone.orEmpty(),
-                                    totalListingCount = homeUiState.listings.size,
+                                    totalListingCount = myActiveListings.size,
+                                    archivedListingCount = homeUiState.archivedListings.size,
                                     onHomeClick = { activeMainScreen = "home" },
                                     onAddListingClick = { activeMainScreen = "add_listing" },
+                                    onMyActiveListingsClick = { activeMainScreen = "my_active_listings" },
+                                    onArchivedListingsClick = { activeMainScreen = "archived_listings" },
                                     onLoginClick = {
                                         activeMainScreen = "home"
                                         showRegisterScreen = false

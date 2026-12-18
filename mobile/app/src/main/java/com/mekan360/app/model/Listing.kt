@@ -16,12 +16,23 @@ data class Listing(
     val type: ListingType,
     val city: String,
     val district: String,
+    val neighborhood: String = "",
     val rooms: String,
     val areaSqm: Int,
     val floor: String,
     val has360Tour: Boolean,
     val coverTintHex: Long,
-    val photoUris: List<String> = emptyList()
+    val photoUris: List<String> = emptyList(),
+    val statusLabel: String = "Aktif",
+    val sellerId: String = "",
+    val sellerName: String = "",
+    val sellerPhone: String = "",
+    val description: String = "",
+    val propertyTypeLabel: String = "Daire",
+    val buildingAge: Int? = null,
+    val balconyCount: Int? = null,
+    val heatingType: String = "",
+    val address: String = ""
 )
 
 val sampleListings = listOf(

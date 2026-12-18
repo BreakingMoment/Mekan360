@@ -43,6 +43,7 @@ data class ListingDetailExtras(
 fun ListingDetailScreen(
     listing: Listing,
     userRole: UserRole = UserRole.USER,
+    currentUserId: String? = null,
     isFavorite: Boolean = false,
     extras: ListingDetailExtras = ListingDetailExtras(),
     onBackClick: () -> Unit = {},
@@ -50,10 +51,23 @@ fun ListingDetailScreen(
     onStart360TourClick: () -> Unit = {},
     onRequestAppointmentOrOfferClick: () -> Unit = {},
     onContactSellerClick: () -> Unit = {},
+    onEditListingClick: () -> Unit = {},
     onChangeStatusClick: (String) -> Unit = {},
     onDeleteListingClick: () -> Unit = {}
 ) {
     val isAdmin = userRole == UserRole.ADMIN
+    val isOwner = isAdmin && !currentUserId.isNullOrBlank() && listing.sellerId == currentUserId
+    val displaySellerName = listing.sellerName.ifBlank { extras.sellerName }
+    val displayDescription = listing.description.ifBlank { extras.description }
+    val displayPropertyType = listing.propertyTypeLabel.ifBlank { "Daire" }
+    val displayBuildingAge = listing.buildingAge?.let {
+        if (it == 0) "Sıfır (0)" else "$it Yaşında"
+    } ?: "Belirtilmedi"
+    val displayBalcony = listing.balconyCount?.let {
+        if (it == 0) "Yok" else "$it Balkon"
+    } ?: "Belirtilmedi"
+    val displayHeating = listing.heatingType.ifBlank { "Belirtilmedi" }
+
     val photoPages = extras.photoTitles.ifEmpty { listOf("Kapak Fotoğrafı") }
     val hasRealPhotos = listing.photoUris.isNotEmpty()
     val totalPageCount = if (hasRealPhotos) listing.photoUris.size else photoPages.size
@@ -61,7 +75,11 @@ fun ListingDetailScreen(
 
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showStatusDialog by remember { mutableStateOf(false) }
-    var currentStatus by remember(extras.statusLabel) { mutableStateOf(extras.statusLabel) }
+    var showContactInfoDialog by remember { mutableStateOf(false) }
+    var pendingArchiveStatus by remember { mutableStateOf<String?>(null) }
+    val initialStatus = listing.statusLabel.ifBlank { extras.statusLabel }
+    var currentStatus by remember(listing.id, initialStatus) { mutableStateOf(initialStatus) }
+    val isArchived = currentStatus == "Satıldı" || currentStatus == "Kiralandı"
 
     val galleryTints = listOf(
         Color(listing.coverTintHex),
@@ -93,21 +111,43 @@ fun ListingDetailScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (isAdmin) {
-                        OutlinedButton(
-                            onClick = { showStatusDialog = true },
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, BorderSubtle),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = TextMain),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp)
-                        ) {
-                            Text(
-                                text = "Durum: $currentStatus",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                    if (isOwner) {
+                        if (!isArchived) {
+                            Button(
+                                onClick = onEditListingClick,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = BrandInk,
+                                    contentColor = Color.White
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(50.dp)
+                            ) {
+                                Text(
+                                    text = "Düzenle",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = { showStatusDialog = true },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, BorderSubtle),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = TextMain),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(50.dp)
+                            ) {
+                                Text(
+                                    text = currentStatus,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
 
                         Button(
@@ -117,19 +157,35 @@ fun ListingDetailScreen(
                                 containerColor = DangerRed,
                                 contentColor = Color.White
                             ),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(50.dp)
                         ) {
                             Text(
-                                text = "İlanı Sil",
-                                fontSize = 14.sp,
+                                text = if (isArchived) "Arşivden Kalıcı Sil" else "Sil",
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    } else if (isAdmin) {
+                        Surface(
+                            color = SurfaceMuted,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Bu ilan $displaySellerName tarafından yayınlanmıştır.",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TextMuted,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
                             )
                         }
                     } else {
                         OutlinedButton(
-                            onClick = onRequestAppointmentOrOfferClick,
+                            onClick = { showContactInfoDialog = true },
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, BrandInk),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = BrandInk),
@@ -138,14 +194,17 @@ fun ListingDetailScreen(
                                 .height(50.dp)
                         ) {
                             Text(
-                                text = "Teklif / Randevu",
+                                text = "İletişime Geç",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
 
                         Button(
-                            onClick = onContactSellerClick,
+                            onClick = {
+                                onRequestAppointmentOrOfferClick()
+                                showContactInfoDialog = true
+                            },
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = BrandInk,
@@ -156,7 +215,7 @@ fun ListingDetailScreen(
                                 .height(50.dp)
                         ) {
                             Text(
-                                text = "İletişime Geç",
+                                text = "Randevu Al",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -358,17 +417,21 @@ fun ListingDetailScreen(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
+                val detailLocationText = listOf(listing.neighborhood, listing.district, listing.city)
+                    .filter { it.isNotBlank() }
+                    .joinToString(", ")
+
                 Text(
-                    text = "${listing.district}, ${listing.city}",
+                    text = detailLocationText,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     color = TextMuted
                 )
 
-                if (extras.address.isNotBlank()) {
+                if (listing.address.isNotBlank()) {
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = extras.address,
+                        text = listing.address,
                         fontSize = 13.sp,
                         color = TextMuted
                     )
@@ -455,7 +518,7 @@ fun ListingDetailScreen(
 
                         SpecRow(
                             leftLabel = "Mülk Tipi",
-                            leftValue = extras.propertyTypeLabel,
+                            leftValue = displayPropertyType,
                             rightLabel = "Oda Sayısı",
                             rightValue = listing.rooms
                         )
@@ -469,14 +532,14 @@ fun ListingDetailScreen(
                         SpecDivider()
                         SpecRow(
                             leftLabel = "Bina Yaşı",
-                            leftValue = extras.buildingAge,
+                            leftValue = displayBuildingAge,
                             rightLabel = "Balkon",
-                            rightValue = extras.balconyCount
+                            rightValue = displayBalcony
                         )
                         SpecDivider()
                         SpecRow(
                             leftLabel = "Isıtma Tipi",
-                            leftValue = extras.heatingType,
+                            leftValue = displayHeating,
                             rightLabel = "İşlem Türü",
                             rightValue = listing.type.label
                         )
@@ -499,7 +562,7 @@ fun ListingDetailScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = extras.description,
+                            text = displayDescription,
                             fontSize = 14.sp,
                             lineHeight = 21.sp,
                             color = TextMuted
@@ -507,7 +570,7 @@ fun ListingDetailScreen(
                     }
                 }
 
-                // 6. Danışman / Satıcı Kartı
+                // 6. İlan Sahibi Kartı (Telefon gizli — randevu sonrası paylaşılır)
                 Surface(
                     color = BackGroundWhite,
                     shape = RoundedCornerShape(12.dp),
@@ -528,7 +591,7 @@ fun ListingDetailScreen(
                                 .background(SurfaceMuted)
                         ) {
                             Text(
-                                text = extras.sellerName.firstOrNull()?.uppercase() ?: "M",
+                                text = displaySellerName.firstOrNull()?.uppercase() ?: "M",
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = BrandInk
@@ -539,15 +602,15 @@ fun ListingDetailScreen(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = extras.sellerName,
+                                text = displaySellerName,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = TextMain
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = extras.sellerPhone,
-                                fontSize = 13.sp,
+                                text = "İlan sahibi · İletişim randevu sonrası paylaşılır",
+                                fontSize = 12.sp,
                                 color = TextMuted
                             )
                         }
@@ -573,8 +636,8 @@ fun ListingDetailScreen(
         }
     }
 
-    // Yönetici: Durum Değiştirme Diyaloğu
-    if (showStatusDialog) {
+    // Yönetici: Durum Değiştirme Diyaloğu (Sadece aktif ilanlarda)
+    if (showStatusDialog && !isArchived) {
         val statusOptions = listOf("Aktif", "Satıldı", "Kiralandı")
         AlertDialog(
             onDismissRequest = { showStatusDialog = false },
@@ -593,9 +656,13 @@ fun ListingDetailScreen(
                         val selected = currentStatus == option
                         Surface(
                             onClick = {
-                                currentStatus = option
                                 showStatusDialog = false
-                                onChangeStatusClick(option)
+                                if (option == "Satıldı" || option == "Kiralandı") {
+                                    pendingArchiveStatus = option
+                                } else if (option != currentStatus) {
+                                    currentStatus = option
+                                    onChangeStatusClick(option)
+                                }
                             },
                             shape = RoundedCornerShape(8.dp),
                             color = if (selected) BrandInk else SurfaceMuted,
@@ -621,8 +688,53 @@ fun ListingDetailScreen(
         )
     }
 
+    // Yönetici: Satıldı / Kiralandı Geri Dönüşsüz Onay Diyaloğu
+    val archiveTarget = pendingArchiveStatus
+    if (archiveTarget != null) {
+        AlertDialog(
+            onDismissRequest = { pendingArchiveStatus = null },
+            containerColor = BackGroundWhite,
+            title = {
+                Text(
+                    text = "İlanı \"$archiveTarget\" Yap?",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextMain
+                )
+            },
+            text = {
+                Text(
+                    text = "Bu işlem geri alınamaz. İlan aktif ilanlar listesinden kaldırılacak ve salt-okunur olarak \"Geçmiş İlanlarım\" arşivine taşınacaktır. Devam etmek istiyor musunuz?",
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = TextMuted
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        currentStatus = archiveTarget
+                        pendingArchiveStatus = null
+                        onChangeStatusClick(archiveTarget)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BrandTerracotta,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Evet, $archiveTarget Yap")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingArchiveStatus = null }) {
+                    Text("Vazgeç", color = TextMuted)
+                }
+            }
+        )
+    }
+
     // Yönetici: Silme Onay Diyaloğu
-    if (showDeleteDialog) {
+    if (showDeleteDialog && isOwner) {
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
             containerColor = BackGroundWhite,
@@ -658,6 +770,44 @@ fun ListingDetailScreen(
             dismissButton = {
                 TextButton(onClick = { showDeleteDialog = false }) {
                     Text("İptal", color = TextMuted)
+                }
+            }
+        )
+    }
+
+    // Kullanıcı: İletişim & Randevu Bilgilendirme Diyaloğu
+    if (showContactInfoDialog) {
+        AlertDialog(
+            onDismissRequest = { showContactInfoDialog = false },
+            containerColor = BackGroundWhite,
+            title = {
+                Text(
+                    text = "İletişim & Randevu",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextMain
+                )
+            },
+            text = {
+                Text(
+                    text = "İlan sahibi ($displaySellerName) ile gizlilik gereği iletişim bilgileri randevu talebiniz onaylandığında paylaşılır. Randevu oluşturma ekranı yakında aktif edilecek.",
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = TextMuted
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showContactInfoDialog = false
+                        onContactSellerClick()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BrandInk,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Tamam")
                 }
             }
         )

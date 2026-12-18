@@ -26,29 +26,143 @@ import com.mekan360.app.ui.theme.*
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import com.mekan360.app.data.repository.DistrictItem
+import com.mekan360.app.data.repository.LocationRepository
+import com.mekan360.app.data.repository.NeighborhoodItem
+import com.mekan360.app.data.repository.ProvinceItem
 import com.mekan360.app.ui.components.LocalUriImage
+import java.util.Locale
 
 private val roomOptions = listOf("1+1", "2+1", "3+1", "4+1", "Diğer")
+private val propertyTypeOptions = listOf("Daire", "Villa", "Arsa", "Ofis")
+private val heatingOptions = listOf("Doğalgaz (Kombi)", "Merkezi", "Yerden Isıtma", "Klima", "Soba", "Yok")
 private val tourRoomOptions = listOf("Salon", "Mutfak", "Yatak Odası", "Banyo", "Balkon")
 
 @Composable
 fun AddListingScreen(
+    initialListing: Listing? = null,
+    isSubmitting: Boolean = false,
     onBackClick: () -> Unit = {},
     onPublishListing: (Listing) -> Unit = {}
 ) {
-    var listingType by remember { mutableStateOf(ListingType.SALE) }
-    var title by remember { mutableStateOf("") }
-    var priceInput by remember { mutableStateOf("") }
-    var city by remember { mutableStateOf("") }
-    var district by remember { mutableStateOf("") }
-    var selectedRoom by remember { mutableStateOf("3+1") }
-    var customRoom by remember { mutableStateOf("") }
-    var areaInput by remember { mutableStateOf("") }
-    var floor by remember { mutableStateOf("") }
-    var selectedPhotoUris by remember { mutableStateOf<List<String>>(emptyList()) }
+    val isEditMode = initialListing != null
+    val initialRoomInPresets = initialListing != null && initialListing.rooms in roomOptions
+
+    var listingType by remember(initialListing?.id) {
+        mutableStateOf(initialListing?.type ?: ListingType.SALE)
+    }
+    var title by remember(initialListing?.id) {
+        mutableStateOf(initialListing?.title.orEmpty())
+    }
+    var priceInput by remember(initialListing?.id) {
+        mutableStateOf(initialListing?.priceValue?.toString().orEmpty())
+    }
+    var city by remember(initialListing?.id) {
+        mutableStateOf(initialListing?.city.orEmpty())
+    }
+    var district by remember(initialListing?.id) {
+        mutableStateOf(initialListing?.district.orEmpty())
+    }
+    var neighborhood by remember(initialListing?.id) {
+        mutableStateOf(initialListing?.neighborhood.orEmpty())
+    }
+
+    val locationRepository = remember { LocationRepository() }
+    val provinces = remember { locationRepository.getProvinces() }
+    var selectedProvince by remember(initialListing?.id) {
+        mutableStateOf(
+            initialListing?.city?.let { locationRepository.findProvinceByName(it) }
+        )
+    }
+    var districts by remember(initialListing?.id) { mutableStateOf<List<DistrictItem>>(emptyList()) }
+    var selectedDistrict by remember(initialListing?.id) { mutableStateOf<DistrictItem?>(null) }
+    var isLoadingDistricts by remember { mutableStateOf(false) }
+
+    var neighborhoods by remember(initialListing?.id) { mutableStateOf<List<NeighborhoodItem>>(emptyList()) }
+    var isLoadingNeighborhoods by remember { mutableStateOf(false) }
+    var neighborhoodApiFailed by remember { mutableStateOf(false) }
+
+    var showProvincePicker by remember { mutableStateOf(false) }
+    var showDistrictPicker by remember { mutableStateOf(false) }
+    var showNeighborhoodPicker by remember { mutableStateOf(false) }
+
+    // İl seçildiğinde o ilin ilçelerini otomatik yükle
+    LaunchedEffect(selectedProvince?.id) {
+        val prov = selectedProvince
+        if (prov == null) {
+            districts = emptyList()
+            selectedDistrict = null
+            neighborhoods = emptyList()
+            return@LaunchedEffect
+        }
+        isLoadingDistricts = true
+        val loaded = locationRepository.getDistricts(prov.id)
+        districts = loaded
+        isLoadingDistricts = false
+        if (district.isNotBlank()) {
+            selectedDistrict = loaded.firstOrNull { it.name.equals(district, ignoreCase = true) }
+        }
+    }
+
+    // İlçe seçildiğinde o ilçenin mahallelerini canlı API'den yükle
+    LaunchedEffect(selectedDistrict?.id) {
+        val dist = selectedDistrict
+        if (dist == null) {
+            neighborhoods = emptyList()
+            neighborhoodApiFailed = false
+            return@LaunchedEffect
+        }
+        isLoadingNeighborhoods = true
+        val loaded = locationRepository.getNeighborhoods(dist.id)
+        neighborhoods = loaded
+        neighborhoodApiFailed = loaded.isEmpty()
+        isLoadingNeighborhoods = false
+    }
+    var selectedRoom by remember(initialListing?.id) {
+        mutableStateOf(
+            when {
+                initialListing == null -> "3+1"
+                initialRoomInPresets -> initialListing.rooms
+                else -> "Diğer"
+            }
+        )
+    }
+    var customRoom by remember(initialListing?.id) {
+        mutableStateOf(
+            if (initialListing != null && !initialRoomInPresets) initialListing.rooms else ""
+        )
+    }
+    var areaInput by remember(initialListing?.id) {
+        mutableStateOf(
+            initialListing?.areaSqm?.takeIf { it > 0 }?.toString().orEmpty()
+        )
+    }
+    var floor by remember(initialListing?.id) {
+        mutableStateOf(initialListing?.floor?.takeIf { it != "-" }.orEmpty())
+    }
+    var propertyTypeLabel by remember(initialListing?.id) {
+        mutableStateOf(initialListing?.propertyTypeLabel?.ifBlank { "Daire" } ?: "Daire")
+    }
+    var buildingAgeInput by remember(initialListing?.id) {
+        mutableStateOf(initialListing?.buildingAge?.toString().orEmpty())
+    }
+    var balconyCountInput by remember(initialListing?.id) {
+        mutableStateOf(initialListing?.balconyCount?.toString().orEmpty())
+    }
+    var heatingType by remember(initialListing?.id) {
+        mutableStateOf(initialListing?.heatingType?.ifBlank { "Doğalgaz (Kombi)" } ?: "Doğalgaz (Kombi)")
+    }
+    var description by remember(initialListing?.id) {
+        mutableStateOf(initialListing?.description.orEmpty())
+    }
+    var selectedPhotoUris by remember(initialListing?.id) {
+        mutableStateOf(initialListing?.photoUris.orEmpty())
+    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
@@ -58,7 +172,9 @@ fun AddListingScreen(
             selectedPhotoUris = (selectedPhotoUris + newUris).distinct().take(10)
         }
     }
-    var has360Tour by remember { mutableStateOf(true) }
+    var has360Tour by remember(initialListing?.id) {
+        mutableStateOf(initialListing?.has360Tour ?: true)
+    }
     var selectedTourRooms by remember { mutableStateOf(setOf("Salon", "Mutfak")) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -97,7 +213,7 @@ fun AddListingScreen(
                     )
 
                     Text(
-                        text = "Yeni ilan ekle",
+                        text = if (isEditMode) "İlanı düzenle" else "Yeni ilan ekle",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = TextMain
@@ -194,24 +310,35 @@ fun AddListingScreen(
                                 else -> {
                                     errorMessage = null
                                     val newListing = Listing(
-                                        id = System.currentTimeMillis().toString(),
+                                        id = initialListing?.id ?: System.currentTimeMillis().toString(),
                                         title = title.trim(),
                                         priceText = formatTurkishPrice(parsedPrice, listingType),
                                         priceValue = parsedPrice,
                                         type = listingType,
                                         city = city.trim(),
                                         district = district.trim(),
+                                        neighborhood = neighborhood.trim(),
                                         rooms = finalRoom,
                                         areaSqm = parsedArea,
                                         floor = floor.trim(),
                                         has360Tour = has360Tour,
-                                        coverTintHex = 0xFFE3E5E0,
-                                        photoUris = selectedPhotoUris
+                                        coverTintHex = initialListing?.coverTintHex ?: 0xFFE3E5E0,
+                                        photoUris = selectedPhotoUris,
+                                        statusLabel = initialListing?.statusLabel ?: "Aktif",
+                                        sellerId = initialListing?.sellerId.orEmpty(),
+                                        sellerName = initialListing?.sellerName.orEmpty(),
+                                        sellerPhone = initialListing?.sellerPhone.orEmpty(),
+                                        description = description.trim(),
+                                        propertyTypeLabel = propertyTypeLabel,
+                                        buildingAge = buildingAgeInput.filter { it.isDigit() }.toIntOrNull(),
+                                        balconyCount = balconyCountInput.filter { it.isDigit() }.toIntOrNull(),
+                                        heatingType = heatingType
                                     )
                                     onPublishListing(newListing)
                                 }
                             }
                         },
+                        enabled = !isSubmitting,
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = BrandInk,
@@ -221,11 +348,19 @@ fun AddListingScreen(
                             .fillMaxWidth()
                             .height(52.dp)
                     ) {
-                        Text(
-                            text = "İlanı yayınla",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        if (isSubmitting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Text(
+                                text = if (isEditMode) "Değişiklikleri kaydet" else "İlanı yayınla",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }
@@ -318,38 +453,60 @@ fun AddListingScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    FieldLabel("Şehir")
+                    FieldLabel("İl")
                     Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
+                    LocationSelectBox(
                         value = city,
-                        onValueChange = {
-                            city = it
-                            errorMessage = null
-                        },
-                        placeholder = { Text("Kayseri", color = TextMuted) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = inputColors,
-                        modifier = Modifier.fillMaxWidth()
+                        placeholder = "İl seçin",
+                        enabled = true,
+                        onClick = { showProvincePicker = true }
                     )
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
                     FieldLabel("İlçe")
                     Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
+                    LocationSelectBox(
                         value = district,
-                        onValueChange = {
-                            district = it
-                            errorMessage = null
+                        placeholder = when {
+                            city.isBlank() -> "Önce il seçin"
+                            isLoadingDistricts -> "Yükleniyor..."
+                            else -> "İlçe seçin"
                         },
-                        placeholder = { Text("Talas", color = TextMuted) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = inputColors,
-                        modifier = Modifier.fillMaxWidth()
+                        enabled = city.isNotBlank() && !isLoadingDistricts,
+                        onClick = { showDistrictPicker = true }
                     )
                 }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            FieldLabel("Mahalle")
+            Spacer(modifier = Modifier.height(8.dp))
+            if (district.isNotBlank() && neighborhoodApiFailed) {
+                OutlinedTextField(
+                    value = neighborhood,
+                    onValueChange = {
+                        neighborhood = it
+                        errorMessage = null
+                    },
+                    placeholder = { Text("Mahalle adını yazın (çevrimdışı yedek)", color = TextMuted) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = inputColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                LocationSelectBox(
+                    value = neighborhood,
+                    placeholder = when {
+                        district.isBlank() -> "Önce ilçe seçin"
+                        isLoadingNeighborhoods -> "Mahalleler yükleniyor..."
+                        else -> "Mahalle seçin (opsiyonel)"
+                    },
+                    enabled = district.isNotBlank() && !isLoadingNeighborhoods && neighborhoods.isNotEmpty(),
+                    onClick = { showNeighborhoodPicker = true }
+                )
             }
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -440,6 +597,125 @@ fun AddListingScreen(
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            FieldLabel("Mülk tipi")
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                propertyTypeOptions.forEach { propType ->
+                    val isSelected = propertyTypeLabel == propType
+                    Surface(
+                        onClick = { propertyTypeLabel = propType },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isSelected) BrandInk else SurfaceMuted,
+                        border = if (isSelected) null else BorderStroke(1.dp, BorderSubtle)
+                    ) {
+                        Text(
+                            text = propType,
+                            fontSize = 13.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isSelected) Color.White else TextMain,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    FieldLabel("Bina yaşı")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = buildingAgeInput,
+                        onValueChange = { value ->
+                            buildingAgeInput = value.filter { it.isDigit() }.take(3)
+                        },
+                        placeholder = { Text("Örn. 0, 5", color = TextMuted) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = inputColors,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    FieldLabel("Balkon sayısı")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = balconyCountInput,
+                        onValueChange = { value ->
+                            balconyCountInput = value.filter { it.isDigit() }.take(2)
+                        },
+                        placeholder = { Text("Örn. 2", color = TextMuted) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = inputColors,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            FieldLabel("Isıtma tipi")
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                heatingOptions.forEach { option ->
+                    val isSelected = heatingType == option
+                    Surface(
+                        onClick = { heatingType = option },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isSelected) BrandInk else SurfaceMuted,
+                        border = if (isSelected) null else BorderStroke(1.dp, BorderSubtle)
+                    ) {
+                        Text(
+                            text = option,
+                            fontSize = 13.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isSelected) Color.White else TextMain,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            FieldLabel("İlan açıklaması (opsiyonel)")
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = description,
+                onValueChange = { description = it },
+                placeholder = {
+                    Text(
+                        text = "İlan hakkında öne çıkan özellikleri yazın (boş bırakılırsa standart açıklama görünür)...",
+                        color = TextMuted
+                    )
+                },
+                minLines = 3,
+                maxLines = 6,
+                shape = RoundedCornerShape(10.dp),
+                colors = inputColors,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             Spacer(modifier = Modifier.height(22.dp))
 
@@ -647,6 +923,189 @@ fun AddListingScreen(
             Spacer(modifier = Modifier.height(24.dp))
         }
     }
+
+    if (showProvincePicker) {
+        SearchableLocationDialog(
+            title = "İl Seçin",
+            items = provinces.map { it.name },
+            selectedItem = city,
+            onDismiss = { showProvincePicker = false },
+            onSelect = { chosenName ->
+                val prov = provinces.firstOrNull { it.name == chosenName }
+                if (prov?.id != selectedProvince?.id) {
+                    selectedProvince = prov
+                    city = chosenName
+                    district = ""
+                    selectedDistrict = null
+                    neighborhood = ""
+                    neighborhoods = emptyList()
+                    neighborhoodApiFailed = false
+                    errorMessage = null
+                }
+                showProvincePicker = false
+            }
+        )
+    }
+
+    if (showDistrictPicker) {
+        SearchableLocationDialog(
+            title = "$city — İlçe Seçin",
+            items = districts.map { it.name },
+            selectedItem = district,
+            onDismiss = { showDistrictPicker = false },
+            onSelect = { chosenName ->
+                val dist = districts.firstOrNull { it.name == chosenName }
+                if (dist?.id != selectedDistrict?.id) {
+                    selectedDistrict = dist
+                    district = chosenName
+                    neighborhood = ""
+                    neighborhoods = emptyList()
+                    neighborhoodApiFailed = false
+                    errorMessage = null
+                }
+                showDistrictPicker = false
+            }
+        )
+    }
+
+    if (showNeighborhoodPicker) {
+        SearchableLocationDialog(
+            title = "$district — Mahalle Seçin",
+            items = neighborhoods.map { it.name },
+            selectedItem = neighborhood,
+            onDismiss = { showNeighborhoodPicker = false },
+            onSelect = { chosenName ->
+                neighborhood = chosenName
+                errorMessage = null
+                showNeighborhoodPicker = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun LocationSelectBox(
+    value: String,
+    placeholder: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = { if (enabled) onClick() },
+        color = if (enabled) SurfaceMuted else SurfaceMuted.copy(alpha = 0.55f),
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, BorderSubtle),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = value.ifBlank { placeholder },
+                fontSize = 14.sp,
+                color = if (value.isNotBlank()) TextMain else TextMuted,
+                maxLines = 1,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "▾",
+                fontSize = 14.sp,
+                color = if (enabled) TextMain else TextMuted.copy(alpha = 0.5f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchableLocationDialog(
+    title: String,
+    items: List<String>,
+    selectedItem: String,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val trLocale = remember { Locale.forLanguageTag("tr-TR") }
+    val filtered = remember(query, items) {
+        if (query.isBlank()) {
+            items
+        } else {
+            val q = query.trim().lowercase(trLocale)
+            items.filter { it.lowercase(trLocale).contains(q) }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = BackGroundWhite,
+        title = {
+            Text(
+                text = title,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextMain
+            )
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Ara...", fontSize = 13.sp, color = TextMuted) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (filtered.isEmpty()) {
+                        item {
+                            Text(
+                                text = "Sonuç bulunamadı.",
+                                fontSize = 13.sp,
+                                color = TextMuted,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    } else {
+                        items(filtered) { item ->
+                            val isSelected = item.equals(selectedItem, ignoreCase = true)
+                            Surface(
+                                onClick = { onSelect(item) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isSelected) BrandInk else Color.Transparent,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = item,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isSelected) Color.White else TextMain,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Kapat", color = TextMuted)
+            }
+        }
+    )
 }
 
 @Composable

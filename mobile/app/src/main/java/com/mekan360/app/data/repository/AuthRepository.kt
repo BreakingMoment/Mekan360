@@ -101,4 +101,19 @@ class AuthRepository {
             }
             .decodeSingleOrNull<Profile>()
     }
+
+    // 8b. Birden fazla satıcının profilini tek sorguda getir
+    suspend fun getProfilesByIds(userIds: List<String>): Result<Map<String, Profile>> = runCatching {
+        val uniqueIds = userIds.filter { it.isNotBlank() }.distinct()
+        if (uniqueIds.isEmpty()) return@runCatching emptyMap()
+
+        client.from("profiles")
+            .select {
+                filter {
+                    isIn("id", uniqueIds)
+                }
+            }
+            .decodeList<Profile>()
+            .associateBy { it.id }
+    }
 }

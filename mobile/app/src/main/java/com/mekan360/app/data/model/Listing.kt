@@ -64,6 +64,7 @@ data class Listing(
     val heatingType: String? = null,
     val city: String,
     val district: String,
+    val neighborhood: String? = null,
     val address: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,

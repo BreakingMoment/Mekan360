@@ -136,6 +136,24 @@ class ListingRepository(
             .decodeList<Listing>()
     }
 
+    // 4b. Satıcının geçmiş (satılmış / kiralanmış) ilanlarını getir
+    suspend fun getArchivedListings(): Result<List<Listing>> = runCatching {
+        val userId = client.auth.currentUserOrNull()?.id
+            ?: error("Oturum açık değil")
+
+        client.from("listings")
+            .select {
+                filter {
+                    eq("seller_id", userId)
+                    or {
+                        eq("status", "sold")
+                        eq("status", "rented")
+                    }
+                }
+                order("created_at", Order.DESCENDING)
+            }
+            .decodeList<Listing>()
+    }
     // 5. Yeni ilan oluştur (+ varsa fotoğraflarını Storage ve DB'ye kaydet)
     suspend fun createListing(
         listing: Listing,
@@ -183,6 +201,64 @@ class ListingRepository(
                     eq("id", listingId)
                 }
             }
+    }
+
+    // 6b. Aktif bir ilanı güncelle (bilgiler + fotoğraf ekleme/silme)
+    suspend fun updateListing(
+        listingId: String,
+        updatedListing: Listing,
+        keptImageUrls: List<String>,
+        newImageBytesList: List<ByteArray> = emptyList()
+    ): Result<Listing> = runCatching {
+        val updated = client.from("listings")
+            .update({
+                set("title", updatedListing.title)
+                set("description", updatedListing.description)
+                set("price", updatedListing.price)
+                set("listing_type", updatedListing.listingType.name.lowercase())
+                set("property_type", updatedListing.propertyType.name.lowercase())
+                set("room_count", updatedListing.roomCount)
+                set("area_sqm", updatedListing.areaSqm)
+                set("floor", updatedListing.floor)
+                set("building_age", updatedListing.buildingAge)
+                set("balcony_count", updatedListing.balconyCount)
+                set("heating_type", updatedListing.heatingType)
+                set("city", updatedListing.city)
+                set("district", updatedListing.district)
+                set("neighborhood", updatedListing.neighborhood)
+                set("tour_360_url", updatedListing.tour360Url)
+            }) {
+                filter { eq("id", listingId) }
+                select()
+            }
+            .decodeSingle<Listing>()
+
+        // Kullanıcının sildiği eski fotoğrafları hem DB'den hem Storage'dan temizle
+        val existingImages = getListingImages(listingId).getOrDefault(emptyList())
+        val removedImages = existingImages.filter { it.imageUrl !in keptImageUrls }
+        removedImages.forEach { img ->
+            img.id?.let { imgId ->
+                client.from("listing_images").delete { filter { eq("id", imgId) } }
+            }
+            storageRepository.deleteListingImage(img.imageUrl)
+        }
+
+        // Yeni seçilen fotoğrafları yükle ve DB'ye kaydet
+        if (newImageBytesList.isNotEmpty()) {
+            val startOrder = keptImageUrls.size
+            val newRecords = newImageBytesList.mapIndexed { index, bytes ->
+                val url = storageRepository.uploadListingImage(listingId, bytes).getOrThrow()
+                ListingImageInsert(
+                    listingId = listingId,
+                    imageUrl = url,
+                    displayOrder = startOrder + index,
+                    isCover = (startOrder == 0 && index == 0)
+                )
+            }
+            client.from("listing_images").insert(newRecords)
+        }
+
+        updated
     }
 
     // 7. İlanı sil (CASCADE sayesinde fotoğraflar/favoriler/randevular da temizlenir)
