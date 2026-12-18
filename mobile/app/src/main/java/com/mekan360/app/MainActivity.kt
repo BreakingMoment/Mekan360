@@ -1,13 +1,11 @@
 package com.mekan360.app
 
 import android.os.Bundle
-import com.mekan360.app.model.Listing
-import com.mekan360.app.model.sampleListings
-import com.mekan360.app.ui.detail.ListingDetailScreen
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import com.mekan360.app.data.model.AppointmentStatus
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,11 +33,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
 import com.mekan360.app.data.model.UserRole as DbUserRole
+import com.mekan360.app.model.Listing
 import com.mekan360.app.model.UserRole as UiUserRole
+import com.mekan360.app.model.sampleListings
 import com.mekan360.app.ui.addlisting.AddListingScreen
+import com.mekan360.app.ui.appointment.AppointmentViewModel
+import com.mekan360.app.ui.appointment.AppointmentsScreen
+import com.mekan360.app.ui.appointment.CreateAppointmentScreen
 import com.mekan360.app.ui.auth.AuthViewModel
 import com.mekan360.app.ui.auth.LoginScreen
 import com.mekan360.app.ui.auth.RegisterScreen
+import com.mekan360.app.ui.detail.ListingDetailScreen
 import com.mekan360.app.ui.home.HomeScreen
 import com.mekan360.app.ui.home.HomeViewModel
 import com.mekan360.app.ui.profile.ArchivedListingsScreen
@@ -62,21 +66,29 @@ class MainActivity : ComponentActivity() {
         }
         val authViewModel = ViewModelProvider(this)[AuthViewModel::class.java]
         val homeViewModel = ViewModelProvider(this)[HomeViewModel::class.java]
+        val appointmentViewModel = ViewModelProvider(this)[AppointmentViewModel::class.java]
 
         setContent {
             Mekan360Theme {
                 val uiState by authViewModel.uiState.collectAsState()
                 val homeUiState by homeViewModel.uiState.collectAsState()
+                val appointmentUiState by appointmentViewModel.uiState.collectAsState()
 
                 LaunchedEffect(uiState.currentProfile?.id) {
                     homeViewModel.loadFavorites()
                     homeViewModel.loadArchivedListings()
+                    if (uiState.currentProfile?.id != null) {
+                        appointmentViewModel.loadAppointments()
+                    } else {
+                        appointmentViewModel.clearAppointments()
+                    }
                 }
                 var showRegisterScreen by remember { mutableStateOf(false) }
                 var showForgotPasswordDialog by remember { mutableStateOf(false) }
                 var activeMainScreen by remember { mutableStateOf("home") }
                 var selectedListing by remember { mutableStateOf<Listing?>(null) }
                 var editingListing by remember { mutableStateOf<Listing?>(null) }
+                var appointmentTargetListing by remember { mutableStateOf<Listing?>(null) }
 
                 when {
                     uiState.isCheckingSession -> {
@@ -102,6 +114,9 @@ class MainActivity : ComponentActivity() {
                                 homeUiState.listings.filter { it.sellerId == currentUserId }
                             }
                         }
+                        val allListingsById = remember(homeUiState.listings, homeUiState.archivedListings) {
+                            (homeUiState.listings + homeUiState.archivedListings).associateBy { it.id }
+                        }
 
                         when {
                             editingListing != null -> {
@@ -124,6 +139,38 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
 
+                            appointmentTargetListing != null -> {
+                                val target = appointmentTargetListing!!
+                                BackHandler(enabled = !appointmentUiState.isSubmitting) {
+                                    appointmentViewModel.clearMessages()
+                                    appointmentTargetListing = null
+                                }
+                                CreateAppointmentScreen(
+                                    listing = target,
+                                    isSubmitting = appointmentUiState.isSubmitting,
+                                    serverError = appointmentUiState.errorMessage,
+                                    onBackClick = {
+                                        appointmentViewModel.clearMessages()
+                                        appointmentTargetListing = null
+                                    },
+                                    onClearError = { appointmentViewModel.clearMessages() },
+                                    onSubmitAppointment = { isoDateTime, meetingType, note ->
+                                        appointmentViewModel.createAppointment(
+                                            listingId = target.id,
+                                            sellerId = target.sellerId,
+                                            appointmentAtIso = isoDateTime,
+                                            meetingType = meetingType,
+                                            note = note,
+                                            onSuccess = {
+                                                appointmentTargetListing = null
+                                                selectedListing = null
+                                                activeMainScreen = "appointments"
+                                            }
+                                        )
+                                    }
+                                )
+                            }
+
                             selectedListing != null -> {
                                 val current = selectedListing!!
                                 BackHandler { selectedListing = null }
@@ -131,9 +178,20 @@ class MainActivity : ComponentActivity() {
                                     listing = current,
                                     userRole = uiRole,
                                     currentUserId = currentUserId,
+                                    isGuest = uiState.isGuest,
                                     isFavorite = current.id in homeUiState.favoriteIds,
                                     onBackClick = { selectedListing = null },
                                     onFavoriteToggle = { homeViewModel.toggleFavorite(current.id) },
+                                    onRequestAppointmentOrOfferClick = {
+                                        appointmentViewModel.clearMessages()
+                                        appointmentTargetListing = current
+                                    },
+                                    onRequireLoginClick = {
+                                        selectedListing = null
+                                        activeMainScreen = "home"
+                                        showRegisterScreen = false
+                                        authViewModel.signOut()
+                                    },
                                     onEditListingClick = {
                                         editingListing = current
                                         selectedListing = null
@@ -155,6 +213,36 @@ class MainActivity : ComponentActivity() {
                                             onSuccess = { selectedListing = null }
                                         )
                                     }
+                                )
+                            }
+
+                            activeMainScreen == "appointments" -> {
+                                BackHandler {
+                                    appointmentViewModel.clearMessages()
+                                    activeMainScreen = "profile"
+                                }
+                                AppointmentsScreen(
+                                    userRole = uiRole,
+                                    appointments = appointmentUiState.appointments,
+                                    profilesById = appointmentUiState.profilesById,
+                                    listingsById = allListingsById,
+                                    isLoading = appointmentUiState.isLoading,
+                                    isSubmitting = appointmentUiState.isSubmitting,
+                                    errorMessage = appointmentUiState.errorMessage,
+                                    successMessage = appointmentUiState.successMessage,
+                                    onBackClick = {
+                                        appointmentViewModel.clearMessages()
+                                        activeMainScreen = "profile"
+                                    },
+                                    onRefreshClick = { appointmentViewModel.loadAppointments() },
+                                    onListingClick = { clicked -> selectedListing = clicked },
+                                    onUpdateStatus = { appointmentId, newStatus ->
+                                        appointmentViewModel.updateAppointmentStatus(
+                                            appointmentId = appointmentId,
+                                            newStatus = newStatus
+                                        )
+                                    },
+                                    onClearMessages = { appointmentViewModel.clearMessages() }
                                 )
                             }
 
@@ -203,10 +291,16 @@ class MainActivity : ComponentActivity() {
                                     phone = uiState.currentProfile?.phone.orEmpty(),
                                     totalListingCount = myActiveListings.size,
                                     archivedListingCount = homeUiState.archivedListings.size,
+                                    pendingAppointmentCount = appointmentUiState.appointments.count { it.status == AppointmentStatus.PENDING },
                                     onHomeClick = { activeMainScreen = "home" },
                                     onAddListingClick = { activeMainScreen = "add_listing" },
                                     onMyActiveListingsClick = { activeMainScreen = "my_active_listings" },
                                     onArchivedListingsClick = { activeMainScreen = "archived_listings" },
+                                    onAppointmentsClick = {
+                                        appointmentViewModel.clearMessages()
+                                        appointmentViewModel.loadAppointments()
+                                        activeMainScreen = "appointments"
+                                    },
                                     onLoginClick = {
                                         activeMainScreen = "home"
                                         showRegisterScreen = false
@@ -219,6 +313,7 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onLogoutClick = {
                                         activeMainScreen = "home"
+                                        appointmentViewModel.clearAppointments()
                                         authViewModel.signOut()
                                     }
                                 )
@@ -229,6 +324,7 @@ class MainActivity : ComponentActivity() {
                                     userRole = uiRole,
                                     listings = homeUiState.listings,
                                     favoriteIds = homeUiState.favoriteIds,
+                                    pendingAppointmentCount = appointmentUiState.appointments.count { it.status == AppointmentStatus.PENDING },
                                     onFavoriteToggle = { listingId ->
                                         homeViewModel.toggleFavorite(listingId)
                                     },

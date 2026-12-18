@@ -40,6 +40,7 @@ fun HomeScreen(
     userRole: UserRole = UserRole.USER,
     listings: List<Listing> = sampleListings,
     favoriteIds: Set<String>? = null,
+    pendingAppointmentCount: Int = 0,
     onFavoriteToggle: ((String) -> Unit)? = null,
     onListingClick: (Listing) -> Unit = {},
     onAddListingClick: () -> Unit = {},
@@ -272,6 +273,7 @@ fun HomeScreen(
                     BottomNavItem(
                         label = "Profil",
                         selected = false,
+                        badgeCount = pendingAppointmentCount,
                         onClick = onProfileClick
                     )
                 }
@@ -525,6 +527,7 @@ private fun ListingCard(
 private fun BottomNavItem(
     label: String,
     selected: Boolean,
+    badgeCount: Int = 0,
     onClick: () -> Unit
 ) {
     Column(
@@ -541,12 +544,31 @@ private fun BottomNavItem(
                 .background(if (selected) BrandInk else Color.Transparent)
         )
         Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = label,
-            fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) BrandInk else TextMuted
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (selected) BrandInk else TextMuted
+            )
+            if (badgeCount > 0) {
+                Surface(
+                    color = BrandTerracotta,
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = "$badgeCount",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -554,7 +576,7 @@ private fun BottomNavItem(
 @Composable
 fun HomeUserPreview() {
     Mekan360Theme {
-        HomeScreen(userRole = UserRole.USER)
+        HomeScreen(userRole = UserRole.USER, pendingAppointmentCount = 2)
     }
 }
 
@@ -562,6 +584,6 @@ fun HomeUserPreview() {
 @Composable
 fun HomeAdminPreview() {
     Mekan360Theme {
-        HomeScreen(userRole = UserRole.ADMIN)
+        HomeScreen(userRole = UserRole.ADMIN, pendingAppointmentCount = 1)
     }
 }

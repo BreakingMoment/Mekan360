@@ -29,6 +29,7 @@ fun ProfileScreen(
     phone: String = "",
     totalListingCount: Int = 0,
     archivedListingCount: Int = 0,
+    pendingAppointmentCount: Int = 0,
     onHomeClick: () -> Unit = {},
     onAddListingClick: () -> Unit = {},
     onMyActiveListingsClick: () -> Unit = {},
@@ -46,8 +47,6 @@ fun ProfileScreen(
         else -> "Misafir"
     }
     val avatarLetter = displayName.firstOrNull()?.uppercase() ?: "M"
-
-    var infoNotice by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         containerColor = SurfaceMuted,
@@ -134,229 +133,219 @@ fun ProfileScreen(
                 }
             }
         }
-    ) { innerPadding ->Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(innerPadding)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 20.dp)
-    ) {
-        if (isGuest) {
-            Surface(
-                color = BackGroundWhite,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, BorderSubtle),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Text(
-                        text = "Oturum açık değil",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextMain
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "İlanları kaydetmek ve randevu almak için hesabınıza giriş yapın.",
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
-                        color = TextMuted
-                    )
-                    Spacer(modifier = Modifier.height(20.dp))
-                    Button(
-                        onClick = onLoginClick,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = BrandInk,
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                    ) {
-                        Text(
-                            text = "Giriş yap",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedButton(
-                        onClick = onRegisterClick,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, BorderSubtle),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextMain),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                    ) {
-                        Text(
-                            text = "Hesap oluştur",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-            }
-        } else {
-            Surface(
-                color = BackGroundWhite,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, BorderSubtle),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(18.dp)
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 20.dp)
+        ) {
+            if (isGuest) {
+                Surface(
+                    color = BackGroundWhite,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .background(if (isAdmin) BrandTerracotta else BrandInk)
-                    ) {
+                    Column(modifier = Modifier.padding(20.dp)) {
                         Text(
-                            text = avatarLetter,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column {
-                        Text(
-                            text = displayName,
-                            fontSize = 17.sp,
+                            text = "Oturum açık değil",
+                            fontSize = 18.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = TextMain
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = email,
-                            fontSize = 13.sp,
+                            text = "İlanları kaydetmek ve randevu almak için hesabınıza giriş yapın.",
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
                             color = TextMuted
                         )
+                        Spacer(modifier = Modifier.height(20.dp))
+                        Button(
+                            onClick = onLoginClick,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BrandInk,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                        ) {
+                            Text(
+                                text = "Giriş yap",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = onRegisterClick,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = TextMain),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                        ) {
+                            Text(
+                                text = "Hesap oluştur",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
-            }
+            } else {
+                Surface(
+                    color = BackGroundWhite,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(18.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(if (isAdmin) BrandTerracotta else BrandInk)
+                        ) {
+                            Text(
+                                text = avatarLetter,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column {
+                            Text(
+                                text = displayName,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextMain
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = email,
+                                fontSize = 13.sp,
+                                color = TextMuted
+                            )
+                        }
+                    }
+                }
 
-            Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
-            Text(
-                text = "Hesap bilgileri",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = TextMuted,
-                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
-            )
-            Surface(
-                color = BackGroundWhite,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, BorderSubtle),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column {
-                    ProfileInfoRow(label = "E-posta", value = email)
-                    ProfileDivider()
-                    ProfileInfoRow(
-                        label = "Telefon",
-                        value = phone.ifBlank { "Belirtilmedi" }
-                    )
-                    ProfileDivider()
-                    ProfileInfoRow(
-                        label = "Hesap türü",
-                        value = if (isAdmin) "Yönetici" else "Kullanıcı"
-                    )
-                    if (isAdmin) {
+                Text(
+                    text = "Hesap bilgileri",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextMuted,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+                )
+                Surface(
+                    color = BackGroundWhite,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        ProfileInfoRow(label = "E-posta", value = email)
                         ProfileDivider()
                         ProfileInfoRow(
-                            label = "Yayındaki ilanlar",
-                            value = "$totalListingCount ilan"
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            Text(
-                text = "İşlemler",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = TextMuted,
-                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
-            )
-            Surface(
-                color = BackGroundWhite,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, BorderSubtle),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column {
-                    if (isAdmin) {
-                        ProfileActionRow(
-                            title = "Yeni ilan ekle",
-                            onClick = onAddListingClick
+                            label = "Telefon",
+                            value = phone.ifBlank { "Belirtilmedi" }
                         )
                         ProfileDivider()
-                        ProfileActionRow(
-                            title = "Aktif ilanlarım ($totalListingCount)",
-                            onClick = onMyActiveListingsClick
+                        ProfileInfoRow(
+                            label = "Hesap türü",
+                            value = if (isAdmin) "Yönetici" else "Kullanıcı"
                         )
-                        ProfileDivider()
-                        ProfileActionRow(
-                            title = "Geçmiş ilanlarım ($archivedListingCount)",
-                            onClick = onArchivedListingsClick
-                        )
-                        ProfileDivider()
-                    }
-                    ProfileActionRow(
-                        title = if (isAdmin) "Randevu talepleri" else "Randevularım",
-                        onClick = {
-                            onAppointmentsClick()
+                        if (isAdmin) {
+                            ProfileDivider()
+                            ProfileInfoRow(
+                                label = "Yayındaki ilanlar",
+                                value = "$totalListingCount ilan"
+                            )
                         }
-                    )
-                    ProfileDivider()
-                    ProfileActionRow(
-                        title = "İlanlara dön",
-                        onClick = onHomeClick
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Text(
+                    text = "İşlemler",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextMuted,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+                )
+                Surface(
+                    color = BackGroundWhite,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        if (isAdmin) {
+                            ProfileActionRow(
+                                title = "Yeni ilan ekle",
+                                onClick = onAddListingClick
+                            )
+                            ProfileDivider()
+                            ProfileActionRow(
+                                title = "Aktif ilanlarım ($totalListingCount)",
+                                onClick = onMyActiveListingsClick
+                            )
+                            ProfileDivider()
+                            ProfileActionRow(
+                                title = "Geçmiş ilanlarım ($archivedListingCount)",
+                                onClick = onArchivedListingsClick
+                            )
+                            ProfileDivider()
+                        }
+                        ProfileActionRow(
+                            title = if (isAdmin) "Randevu talepleri" else "Randevularım",
+                            badgeCount = pendingAppointmentCount,
+                            onClick = onAppointmentsClick
+                        )
+                        ProfileDivider()
+                        ProfileActionRow(
+                            title = "İlanlara dön",
+                            onClick = onHomeClick
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                // Çıkış yap
+                OutlinedButton(
+                    onClick = onLogoutClick,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.4f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = DangerRed),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                ) {
+                    Text(
+                        text = "Çıkış yap",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
 
-            if (infoNotice != null) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = infoNotice!!,
-                    fontSize = 13.sp,
-                    color = TextMuted,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Çıkış yap
-            OutlinedButton(
-                onClick = onLogoutClick,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.4f)),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = DangerRed),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-            ) {
-                Text(
-                    text = "Çıkış yap",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+            Spacer(modifier = Modifier.height(20.dp))
         }
-
-        Spacer(modifier = Modifier.height(20.dp))
-    }
     }
 }
 
@@ -384,7 +373,11 @@ private fun ProfileInfoRow(label: String, value: String) {
 }
 
 @Composable
-private fun ProfileActionRow(title: String, onClick: () -> Unit) {
+private fun ProfileActionRow(
+    title: String,
+    badgeCount: Int = 0,
+    onClick: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -399,11 +392,30 @@ private fun ProfileActionRow(title: String, onClick: () -> Unit) {
             fontWeight = FontWeight.Medium,
             color = TextMain
         )
-        Text(
-            text = "›",
-            fontSize = 18.sp,
-            color = TextMuted
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (badgeCount > 0) {
+                Surface(
+                    color = BrandTerracotta,
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = "$badgeCount",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Text(
+                text = "›",
+                fontSize = 18.sp,
+                color = TextMuted
+            )
+        }
     }
 }
 
@@ -455,7 +467,8 @@ fun UserProfilePreview() {
             userRole = UserRole.USER,
             fullName = "Alper Demir",
             email = "alper@eposta.com",
-            phone = "0532 000 00 00"
+            phone = "0532 000 00 00",
+            pendingAppointmentCount = 1
         )
     }
 }
@@ -468,7 +481,8 @@ fun AdminProfilePreview() {
             userRole = UserRole.ADMIN,
             fullName = "Yönetici Hesabı",
             email = "yonetici@mekan360.com",
-            totalListingCount = 5
+            totalListingCount = 5,
+            pendingAppointmentCount = 2
         )
     }
 }

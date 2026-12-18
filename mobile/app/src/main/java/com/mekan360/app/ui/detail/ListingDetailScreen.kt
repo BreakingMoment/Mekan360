@@ -1,5 +1,7 @@
 package com.mekan360.app.ui.detail
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,15 +18,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.mekan360.app.model.Listing
 import com.mekan360.app.model.UserRole
 import com.mekan360.app.model.sampleListings
-import com.mekan360.app.ui.theme.*
 import com.mekan360.app.ui.components.LocalUriImage
+import com.mekan360.app.ui.theme.*
 
 data class ListingDetailExtras(
     val description: String = "Ferah yaşam alanları, gün boyu doğal ışık alan cephesi ve ulaşım noktalarına yakın konumuyla öne çıkan portföy. Detaylı inceleme için 360° sanal turu başlatabilir veya doğrudan randevu talep edebilirsiniz.",
@@ -44,6 +49,7 @@ fun ListingDetailScreen(
     listing: Listing,
     userRole: UserRole = UserRole.USER,
     currentUserId: String? = null,
+    isGuest: Boolean = false,
     isFavorite: Boolean = false,
     extras: ListingDetailExtras = ListingDetailExtras(),
     onBackClick: () -> Unit = {},
@@ -51,10 +57,12 @@ fun ListingDetailScreen(
     onStart360TourClick: () -> Unit = {},
     onRequestAppointmentOrOfferClick: () -> Unit = {},
     onContactSellerClick: () -> Unit = {},
+    onRequireLoginClick: () -> Unit = {},
     onEditListingClick: () -> Unit = {},
     onChangeStatusClick: (String) -> Unit = {},
     onDeleteListingClick: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val isAdmin = userRole == UserRole.ADMIN
     val isOwner = isAdmin && !currentUserId.isNullOrBlank() && listing.sellerId == currentUserId
     val displaySellerName = listing.sellerName.ifBlank { extras.sellerName }
@@ -76,6 +84,9 @@ fun ListingDetailScreen(
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showStatusDialog by remember { mutableStateOf(false) }
     var showContactInfoDialog by remember { mutableStateOf(false) }
+    var showGuestLoginDialog by remember { mutableStateOf(false) }
+    var showTourSoonDialog by remember { mutableStateOf(false) }
+    var showFullScreenGallery by remember { mutableStateOf(false) }
     var pendingArchiveStatus by remember { mutableStateOf<String?>(null) }
     val initialStatus = listing.statusLabel.ifBlank { extras.statusLabel }
     var currentStatus by remember(listing.id, initialStatus) { mutableStateOf(initialStatus) }
@@ -87,6 +98,14 @@ fun ListingDetailScreen(
         Color(0xFFE2E6DD),
         Color(0xFFE8E1DC)
     )
+
+    val detailLocationText = listOf(listing.neighborhood, listing.district, listing.city)
+        .filter { it.isNotBlank() }
+        .joinToString(", ")
+
+    val mapQuery = listOf(listing.address, listing.neighborhood, listing.district, listing.city)
+        .filter { it.isNotBlank() }
+        .joinToString(", ")
 
     Scaffold(
         containerColor = SurfaceMuted,
@@ -202,8 +221,11 @@ fun ListingDetailScreen(
 
                         Button(
                             onClick = {
-                                onRequestAppointmentOrOfferClick()
-                                showContactInfoDialog = true
+                                if (isGuest) {
+                                    showGuestLoginDialog = true
+                                } else {
+                                    onRequestAppointmentOrOfferClick()
+                                }
                             },
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
@@ -236,6 +258,7 @@ fun ListingDetailScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(280.dp)
+                    .clickable(enabled = hasRealPhotos) { showFullScreenGallery = true }
             ) {
                 HorizontalPager(
                     state = pagerState,
@@ -272,6 +295,7 @@ fun ListingDetailScreen(
                         }
                     }
                 }
+
                 // Üst Geri ve Favori Butonları
                 Row(
                     modifier = Modifier
@@ -305,7 +329,13 @@ fun ListingDetailScreen(
                                 .size(40.dp)
                                 .clip(CircleShape)
                                 .background(BackGroundWhite.copy(alpha = 0.92f))
-                                .clickable { onFavoriteToggle() }
+                                .clickable {
+                                    if (isGuest) {
+                                        showGuestLoginDialog = true
+                                    } else {
+                                        onFavoriteToggle()
+                                    }
+                                }
                         ) {
                             Text(
                                 text = if (isFavorite) "♥" else "♡",
@@ -417,10 +447,6 @@ fun ListingDetailScreen(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                val detailLocationText = listOf(listing.neighborhood, listing.district, listing.city)
-                    .filter { it.isNotBlank() }
-                    .joinToString(", ")
-
                 Text(
                     text = detailLocationText,
                     fontSize = 14.sp,
@@ -435,6 +461,28 @@ fun ListingDetailScreen(
                         fontSize = 13.sp,
                         color = TextMuted
                     )
+                }
+
+                if (mapQuery.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        onClick = {
+                            val geoUri = Uri.parse("geo:0,0?q=${Uri.encode(mapQuery)}")
+                            val intent = Intent(Intent.ACTION_VIEW, geoUri)
+                            runCatching { context.startActivity(intent) }
+                        },
+                        color = SurfaceMuted,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, BorderSubtle)
+                    ) {
+                        Text(
+                            text = "Haritada Gör →",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BrandInk,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
                 }
             }
 
@@ -454,7 +502,10 @@ fun ListingDetailScreen(
                 // 3. 360° Sanal Tur Kartı
                 if (listing.has360Tour) {
                     Surface(
-                        onClick = onStart360TourClick,
+                        onClick = {
+                            onStart360TourClick()
+                            showTourSoonDialog = true
+                        },
                         color = BrandInk,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -636,6 +687,151 @@ fun ListingDetailScreen(
         }
     }
 
+    // Tam Ekran Fotoğraf Galerisi
+    if (showFullScreenGallery && hasRealPhotos) {
+        val fullPagerState = rememberPagerState(
+            initialPage = pagerState.currentPage,
+            pageCount = { listing.photoUris.size }
+        )
+        Dialog(
+            onDismissRequest = { showFullScreenGallery = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+            ) {
+                HorizontalPager(
+                    state = fullPagerState,
+                    modifier = Modifier.fillMaxSize()
+                ) { page ->
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        LocalUriImage(
+                            uriString = listing.photoUris[page],
+                            contentDescription = "${listing.title} tam ekran ${page + 1}",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight(0.75f),
+                            placeholderColor = Color.DarkGray
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
+                        .align(Alignment.TopCenter),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${fullPagerState.currentPage + 1} / ${listing.photoUris.size}",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
+                    Surface(
+                        onClick = { showFullScreenGallery = false },
+                        color = Color.White.copy(alpha = 0.2f),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = "Kapat",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // 360° Tur Yakında Bilgilendirmesi
+    if (showTourSoonDialog) {
+        AlertDialog(
+            onDismissRequest = { showTourSoonDialog = false },
+            containerColor = BackGroundWhite,
+            title = {
+                Text(
+                    text = "360° Sanal Tur",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextMain
+                )
+            },
+            text = {
+                Text(
+                    text = "360° sanal tur görüntüleyici yakında aktif edilecektir. Bu sırada ilan fotoğraflarını inceleyebilir veya randevu talep edebilirsiniz.",
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = TextMuted
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { showTourSoonDialog = false },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BrandInk,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Tamam")
+                }
+            }
+        )
+    }
+
+    // Misafir Kullanıcı Giriş Uyarısı
+    if (showGuestLoginDialog) {
+        AlertDialog(
+            onDismissRequest = { showGuestLoginDialog = false },
+            containerColor = BackGroundWhite,
+            title = {
+                Text(
+                    text = "Giriş Yapmanız Gerekiyor",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextMain
+                )
+            },
+            text = {
+                Text(
+                    text = "İlanı favorilere eklemek veya randevu talep etmek için hesabınıza giriş yapmalısınız.",
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = TextMuted
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showGuestLoginDialog = false
+                        onRequireLoginClick()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BrandInk,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Giriş Yap")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGuestLoginDialog = false }) {
+                    Text("Vazgeç", color = TextMuted)
+                }
+            }
+        )
+    }
+
     // Yönetici: Durum Değiştirme Diyaloğu (Sadece aktif ilanlarda)
     if (showStatusDialog && !isArchived) {
         val statusOptions = listOf("Aktif", "Satıldı", "Kiralandı")
@@ -775,14 +971,14 @@ fun ListingDetailScreen(
         )
     }
 
-    // Kullanıcı: İletişim & Randevu Bilgilendirme Diyaloğu
+    // Kullanıcı: İletişim Bilgilendirme Diyaloğu
     if (showContactInfoDialog) {
         AlertDialog(
             onDismissRequest = { showContactInfoDialog = false },
             containerColor = BackGroundWhite,
             title = {
                 Text(
-                    text = "İletişim & Randevu",
+                    text = "İletişim & Gizlilik",
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = TextMain
@@ -790,7 +986,7 @@ fun ListingDetailScreen(
             },
             text = {
                 Text(
-                    text = "İlan sahibi ($displaySellerName) ile gizlilik gereği iletişim bilgileri randevu talebiniz onaylandığında paylaşılır. Randevu oluşturma ekranı yakında aktif edilecek.",
+                    text = "İlan sahibi ($displaySellerName) ile gizlilik gereği iletişim bilgileri randevu talebiniz onaylandığında \"Randevularım\" ekranında otomatik olarak paylaşılır.",
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
                     color = TextMuted
@@ -800,14 +996,24 @@ fun ListingDetailScreen(
                 Button(
                     onClick = {
                         showContactInfoDialog = false
-                        onContactSellerClick()
+                        if (isGuest) {
+                            showGuestLoginDialog = true
+                        } else {
+                            onContactSellerClick()
+                            onRequestAppointmentOrOfferClick()
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = BrandInk,
                         contentColor = Color.White
                     )
                 ) {
-                    Text("Tamam")
+                    Text("Randevu Al")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showContactInfoDialog = false }) {
+                    Text("Kapat", color = TextMuted)
                 }
             }
         )
@@ -882,4 +1088,3 @@ fun ListingDetailAdminPreview() {
         )
     }
 }
-
