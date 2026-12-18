@@ -90,4 +90,15 @@ class AuthRepository {
 
     // 7. Oturumu açık kullanıcının e-posta adresini döndür
     fun getCurrentUserEmail(): String? = client.auth.currentUserOrNull()?.email
+
+    // 8. İlan detayında satıcı/danışman bilgilerini göstermek için ID ile profil getir
+    suspend fun getProfileById(userId: String): Result<Profile?> = runCatching {
+        client.from("profiles")
+            .select {
+                filter {
+                    eq("id", userId)
+                }
+            }
+            .decodeSingleOrNull<Profile>()
+    }
 }

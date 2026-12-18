@@ -8,6 +8,21 @@ import com.mekan360.app.data.remote.SupabaseClientProvider
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.postgrest.query.filter.FilterOperator
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+private data class ListingImageInsert(
+    @SerialName("listing_id")
+    val listingId: String,
+    @SerialName("image_url")
+    val imageUrl: String,
+    @SerialName("display_order")
+    val displayOrder: Int,
+    @SerialName("is_cover")
+    val isCover: Boolean
+)
 
 class ListingRepository(
     private val storageRepository: StorageRepository = StorageRepository()
@@ -42,6 +57,12 @@ class ListingRepository(
                     filter.maxPrice?.let {
                         lte("price", it)
                     }
+                    filter.minAreaSqm?.let {
+                        gte("area_sqm", it)
+                    }
+                    filter.maxAreaSqm?.let {
+                        lte("area_sqm", it)
+                    }
                     filter.roomCount?.takeIf { it.isNotBlank() }?.let {
                         eq("room_count", it.trim())
                     }
@@ -50,6 +71,9 @@ class ListingRepository(
                     }
                     filter.maxBuildingAge?.let {
                         lte("building_age", it)
+                    }
+                    if (filter.onlyWith360Tour) {
+                        filterNot("tour_360_url", FilterOperator.IS, null)
                     }
                     filter.searchQuery?.takeIf { it.isNotBlank() }?.let { query ->
                         val pattern = "%${query.trim()}%"
@@ -83,6 +107,15 @@ class ListingRepository(
                 filter {
                     eq("listing_id", listingId)
                 }
+                order("display_order", Order.ASCENDING)
+            }
+            .decodeList<ListingImage>()
+    }
+
+    // 3b. Tüm ilan fotoğraflarını ana sayfa için tek sorguda getir
+    suspend fun getAllListingImages(): Result<List<ListingImage>> = runCatching {
+        client.from("listing_images")
+            .select {
                 order("display_order", Order.ASCENDING)
             }
             .decodeList<ListingImage>()
@@ -124,7 +157,7 @@ class ListingRepository(
         if (imageBytesList.isNotEmpty()) {
             val imageRecords = imageBytesList.mapIndexed { index, bytes ->
                 val url = storageRepository.uploadListingImage(createdId, bytes).getOrThrow()
-                ListingImage(
+                ListingImageInsert(
                     listingId = createdId,
                     imageUrl = url,
                     displayOrder = index,

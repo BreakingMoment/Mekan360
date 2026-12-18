@@ -39,6 +39,8 @@ private enum class HomeFilter(val label: String) {
 fun HomeScreen(
     userRole: UserRole = UserRole.USER,
     listings: List<Listing> = sampleListings,
+    favoriteIds: Set<String>? = null,
+    onFavoriteToggle: ((String) -> Unit)? = null,
     onListingClick: (Listing) -> Unit = {},
     onAddListingClick: () -> Unit = {},
     onProfileClick: () -> Unit = {}
@@ -46,7 +48,8 @@ fun HomeScreen(
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf(HomeFilter.ALL) }
     var sortPriceAsc by remember { mutableStateOf<Boolean?>(null) }
-    var favoriteIds by remember { mutableStateOf(setOf<String>()) }
+    var localFavoriteIds by remember { mutableStateOf(setOf<String>()) }
+    val effectiveFavoriteIds = favoriteIds ?: localFavoriteIds
     var showOnlyFavorites by remember { mutableStateOf(false) }
 
     val isAdmin = userRole == UserRole.ADMIN
@@ -55,7 +58,7 @@ fun HomeScreen(
         searchQuery,
         selectedFilter,
         sortPriceAsc,
-        favoriteIds,
+        effectiveFavoriteIds,
         showOnlyFavorites,
         listings
     ) {
@@ -73,7 +76,7 @@ fun HomeScreen(
                     HomeFilter.TOUR_360 -> item.has360Tour
                 }
 
-                val matchesFavorite = !showOnlyFavorites || item.id in favoriteIds
+                val matchesFavorite = !showOnlyFavorites || item.id in effectiveFavoriteIds
 
                 matchesSearch && matchesFilter && matchesFavorite
             }
@@ -350,15 +353,19 @@ fun HomeScreen(
                 }
             } else {
                 items(filteredListings, key = { it.id }) { listing ->
-                    val isFav = listing.id in favoriteIds
+                    val isFav = listing.id in effectiveFavoriteIds
                     ListingCard(
                         listing = listing,
                         isFavorite = isFav,
                         onFavoriteToggle = {
-                            favoriteIds = if (isFav) {
-                                favoriteIds - listing.id
+                            if (onFavoriteToggle != null) {
+                                onFavoriteToggle(listing.id)
                             } else {
-                                favoriteIds + listing.id
+                                localFavoriteIds = if (isFav) {
+                                    localFavoriteIds - listing.id
+                                } else {
+                                    localFavoriteIds + listing.id
+                                }
                             }
                         },
                         onClick = { onListingClick(listing) }

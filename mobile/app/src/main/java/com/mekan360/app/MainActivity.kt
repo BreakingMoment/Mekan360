@@ -22,6 +22,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,10 @@ class MainActivity : ComponentActivity() {
             Mekan360Theme {
                 val uiState by authViewModel.uiState.collectAsState()
                 val homeUiState by homeViewModel.uiState.collectAsState()
+
+                LaunchedEffect(uiState.currentProfile?.id) {
+                    homeViewModel.loadFavorites()
+                }
                 var showRegisterScreen by remember { mutableStateOf(false) }
                 var showForgotPasswordDialog by remember { mutableStateOf(false) }
                 var activeMainScreen by remember { mutableStateOf("home") }
@@ -93,7 +98,9 @@ class MainActivity : ComponentActivity() {
                                 ListingDetailScreen(
                                     listing = current,
                                     userRole = uiRole,
+                                    isFavorite = current.id in homeUiState.favoriteIds,
                                     onBackClick = { selectedListing = null },
+                                    onFavoriteToggle = { homeViewModel.toggleFavorite(current.id) },
                                     onChangeStatusClick = { newStatus ->
                                         homeViewModel.updateListingStatus(current.id, newStatus)
                                     },
@@ -112,6 +119,7 @@ class MainActivity : ComponentActivity() {
                                     onBackClick = { activeMainScreen = "home" },
                                     onPublishListing = { newListing ->
                                         homeViewModel.publishListing(
+                                            context = this@MainActivity,
                                             uiListing = newListing,
                                             onSuccess = { activeMainScreen = "home" }
                                         )
@@ -150,6 +158,10 @@ class MainActivity : ComponentActivity() {
                                 HomeScreen(
                                     userRole = uiRole,
                                     listings = homeUiState.listings,
+                                    favoriteIds = homeUiState.favoriteIds,
+                                    onFavoriteToggle = { listingId ->
+                                        homeViewModel.toggleFavorite(listingId)
+                                    },
                                     onListingClick = { clicked -> selectedListing = clicked },
                                     onAddListingClick = { activeMainScreen = "add_listing" },
                                     onProfileClick = { activeMainScreen = "profile" }

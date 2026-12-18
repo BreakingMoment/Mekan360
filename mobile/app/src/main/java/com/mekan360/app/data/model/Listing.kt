@@ -95,8 +95,11 @@ data class ListingFilter(
     val propertyType: PropertyType? = null,
     val minPrice: Double? = null,
     val maxPrice: Double? = null,
+    val minAreaSqm: Int? = null,
+    val maxAreaSqm: Int? = null,
     val roomCount: String? = null,
     val heatingType: String? = null,
     val maxBuildingAge: Int? = null,
+    val onlyWith360Tour: Boolean = false,
     val searchQuery: String? = null
 )

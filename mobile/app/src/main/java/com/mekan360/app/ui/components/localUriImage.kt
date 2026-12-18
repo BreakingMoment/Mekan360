@@ -16,6 +16,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+
+private val remoteBitmapCache = ConcurrentHashMap<String, ImageBitmap>()
 
 @Composable
 fun LocalUriImage(
@@ -25,31 +29,44 @@ fun LocalUriImage(
     placeholderColor: Color = Color(0xFFE6E2DA)
 ) {
     val context = LocalContext.current
-    var imageBitmap by remember(uriString) { mutableStateOf<ImageBitmap?>(null) }
+    var imageBitmap by remember(uriString) {
+        mutableStateOf(remoteBitmapCache[uriString])
+    }
 
     LaunchedEffect(uriString) {
+        if (imageBitmap != null) return@LaunchedEffect
         imageBitmap = withContext(Dispatchers.IO) {
             runCatching {
-                val uri = Uri.parse(uriString)
-                val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val source = ImageDecoder.createSource(context.contentResolver, uri)
-                    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                        val maxSide = maxOf(info.size.width, info.size.height)
-                        if (maxSide > 1280) {
-                            val scale = 1280f / maxSide
-                            decoder.setTargetSize(
-                                (info.size.width * scale).toInt().coerceAtLeast(1),
-                                (info.size.height * scale).toInt().coerceAtLeast(1)
-                            )
-                        }
-                    }
-                } else {
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                val bitmap = if (uriString.startsWith("http://") || uriString.startsWith("https://")) {
+                    URL(uriString).openStream().use { stream ->
                         BitmapFactory.decodeStream(stream)
                     }
+                } else {
+                    val uri = Uri.parse(uriString)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        val source = ImageDecoder.createSource(context.contentResolver, uri)
+                        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                            val maxSide = maxOf(info.size.width, info.size.height)
+                            if (maxSide > 1280) {
+                                val scale = 1280f / maxSide
+                                decoder.setTargetSize(
+                                    (info.size.width * scale).toInt().coerceAtLeast(1),
+                                    (info.size.height * scale).toInt().coerceAtLeast(1)
+                                )
+                            }
+                        }
+                    } else {
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            BitmapFactory.decodeStream(stream)
+                        }
+                    }
                 }
-                bitmap?.asImageBitmap()
+                bitmap?.asImageBitmap()?.also { loaded ->
+                    if (uriString.startsWith("http")) {
+                        remoteBitmapCache[uriString] = loaded
+                    }
+                }
             }.getOrNull()
         }
     }
