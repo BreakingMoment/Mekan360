@@ -1,5 +1,6 @@
 package com.mekan360.app
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -116,6 +117,36 @@ class MainActivity : ComponentActivity() {
                         }
                         val allListingsById = remember(homeUiState.listings, homeUiState.archivedListings) {
                             (homeUiState.listings + homeUiState.archivedListings).associateBy { it.id }
+                        }
+
+                        val notifPrefs = remember {
+                            getSharedPreferences("appointment_notifications", Context.MODE_PRIVATE)
+                        }
+                        var seenNotifKeys by remember(currentUserId) {
+                            val saved = if (currentUserId != null) {
+                                notifPrefs.getStringSet("seen_$currentUserId", emptySet()) ?: emptySet()
+                            } else {
+                                emptySet()
+                            }
+                            mutableStateOf(saved.toSet())
+                        }
+
+                        val unseenAppointment = remember(
+                            appointmentUiState.appointments,
+                            seenNotifKeys,
+                            uiRole,
+                            uiState.isGuest
+                        ) {
+                            if (uiState.isGuest || uiRole != UiUserRole.USER) {
+                                null
+                            } else {
+                                appointmentUiState.appointments.firstOrNull { appt ->
+                                    val isResultStatus = appt.status == AppointmentStatus.APPROVED ||
+                                            appt.status == AppointmentStatus.REJECTED
+                                    val key = "${appt.id}_${appt.status.name}"
+                                    isResultStatus && key !in seenNotifKeys
+                                }
+                            }
                         }
 
                         when {
@@ -333,6 +364,65 @@ class MainActivity : ComponentActivity() {
                                     onProfileClick = { activeMainScreen = "profile" }
                                 )
                             }
+                        }
+
+                        if (unseenAppointment != null) {
+                            val isApproved = unseenAppointment.status == AppointmentStatus.APPROVED
+                            val listingTitle = allListingsById[unseenAppointment.listingId]?.title
+                                ?: "Seçtiğiniz ilan"
+                            val markAsSeen = {
+                                val key = "${unseenAppointment.id}_${unseenAppointment.status.name}"
+                                val updated = seenNotifKeys + key
+                                seenNotifKeys = updated
+                                if (currentUserId != null) {
+                                    notifPrefs.edit()
+                                        .putStringSet("seen_$currentUserId", updated)
+                                        .apply()
+                                }
+                            }
+
+                            AlertDialog(
+                                onDismissRequest = { markAsSeen() },
+                                title = {
+                                    Text(
+                                        text = if (isApproved) {
+                                            "Randevunuz Onaylandı"
+                                        } else {
+                                            "Randevu Talebiniz Reddedildi"
+                                        }
+                                    )
+                                },
+                                text = {
+                                    Text(
+                                        text = if (isApproved) {
+                                            "\"$listingTitle\" için yaptığınız randevu talebi onaylandı. Detaylara Randevularım ekranından ulaşabilirsiniz."
+                                        } else {
+                                            "\"$listingTitle\" için yaptığınız randevu talebi satıcı tarafından reddedildi. Dilerseniz yeni bir tarih için talep oluşturabilirsiniz."
+                                        },
+                                        fontSize = 14.sp
+                                    )
+                                },
+                                confirmButton = {
+                                    Button(
+                                        onClick = {
+                                            markAsSeen()
+                                            selectedListing = null
+                                            editingListing = null
+                                            appointmentTargetListing = null
+                                            appointmentViewModel.clearMessages()
+                                            appointmentViewModel.loadAppointments()
+                                            activeMainScreen = "appointments"
+                                        }
+                                    ) {
+                                        Text("Randevulara Git")
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { markAsSeen() }) {
+                                        Text("Tamam")
+                                    }
+                                }
+                            )
                         }
                     }
 

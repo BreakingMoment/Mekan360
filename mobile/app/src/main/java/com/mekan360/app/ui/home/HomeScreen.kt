@@ -10,6 +10,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -17,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -25,8 +28,8 @@ import com.mekan360.app.model.Listing
 import com.mekan360.app.model.ListingType
 import com.mekan360.app.model.UserRole
 import com.mekan360.app.model.sampleListings
-import com.mekan360.app.ui.theme.*
 import com.mekan360.app.ui.components.LocalUriImage
+import com.mekan360.app.ui.theme.*
 
 private enum class HomeFilter(val label: String) {
     ALL("Tümü"),
@@ -35,6 +38,17 @@ private enum class HomeFilter(val label: String) {
     TOUR_360("360° Tur")
 }
 
+private val ALL_ROOM_OPTIONS = listOf(
+    "Stüdyo (1+0)", "Suit", "Ofis", "Dükkan / Mağaza",
+    "1+1", "1.5+1", "2+0", "2+1", "2.5+1", "2+2",
+    "3+0", "3+1", "3.5+1", "3+2",
+    "4+0", "4+1", "4.5+1", "4+2",
+    "5+1", "5+2", "6+1", "6+2",
+    "7+1", "7+2", "8+1", "8+2",
+    "9+1", "10+ ve Üzeri"
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     userRole: UserRole = UserRole.USER,
@@ -53,6 +67,41 @@ fun HomeScreen(
     val effectiveFavoriteIds = favoriteIds ?: localFavoriteIds
     var showOnlyFavorites by remember { mutableStateOf(false) }
 
+    // Detaylı filtre state'leri
+    var showFilterSheet by remember { mutableStateOf(false) }
+    var minPriceText by remember { mutableStateOf("") }
+    var maxPriceText by remember { mutableStateOf("") }
+    var selectedRoom by remember { mutableStateOf<String?>(null) }
+    var selectedCity by remember { mutableStateOf<String?>(null) }
+    var selectedDistrict by remember { mutableStateOf<String?>(null) }
+
+    val availableRooms = remember(listings) {
+        (ALL_ROOM_OPTIONS + listings.map { it.rooms.trim() }.filter { it.isNotBlank() }).distinct()
+    }
+    val availableCities = remember(listings) {
+        (TURKEY_CITIES + listings.map { it.city.trim() }.filter { it.isNotBlank() }).distinct()
+    }
+    val districtsByCity = remember(listings) {
+        val fromListings = listings
+            .filter { it.city.isNotBlank() && it.district.isNotBlank() }
+            .groupBy { it.city.normalizeTr() }
+            .mapValues { (_, list) -> list.map { it.district.trim() } }
+
+        val allKeys = TURKEY_DISTRICTS_NORMALIZED.keys + fromListings.keys
+        allKeys.associateWith { key ->
+            (TURKEY_DISTRICTS_NORMALIZED[key].orEmpty() + fromListings[key].orEmpty())
+                .distinct()
+        }
+    }
+
+    val activeDetailFilterCount = listOf(
+        minPriceText.isNotBlank(),
+        maxPriceText.isNotBlank(),
+        selectedRoom != null,
+        selectedCity != null,
+        selectedDistrict != null
+    ).count { it }
+
     val isAdmin = userRole == UserRole.ADMIN
 
     val filteredListings = remember(
@@ -61,8 +110,16 @@ fun HomeScreen(
         sortPriceAsc,
         effectiveFavoriteIds,
         showOnlyFavorites,
-        listings
+        listings,
+        minPriceText,
+        maxPriceText,
+        selectedRoom,
+        selectedCity,
+        selectedDistrict
     ) {
+        val minPrice = minPriceText.filter { it.isDigit() }.toLongOrNull()
+        val maxPrice = maxPriceText.filter { it.isDigit() }.toLongOrNull()
+
         listings
             .filter { item ->
                 val matchesSearch = searchQuery.isBlank() ||
@@ -80,7 +137,28 @@ fun HomeScreen(
 
                 val matchesFavorite = !showOnlyFavorites || item.id in effectiveFavoriteIds
 
-                matchesSearch && matchesFilter && matchesFavorite
+                val priceLong = item.priceValue.toLong()
+                val matchesMinPrice = minPrice == null || priceLong >= minPrice
+                val matchesMaxPrice = maxPrice == null || priceLong <= maxPrice
+                val matchesRoom = selectedRoom == null ||
+                        item.rooms.normalizeTr() == selectedRoom!!.normalizeTr() ||
+                        (selectedRoom == "Stüdyo (1+0)" && (
+                                item.rooms.equals("1+0", ignoreCase = true) ||
+                                        item.rooms.contains("Stüdyo", ignoreCase = true)
+                                ))
+                val matchesCity = selectedCity == null ||
+                        item.city.normalizeTr() == selectedCity!!.normalizeTr()
+                val matchesDistrict = selectedDistrict == null ||
+                        item.district.normalizeTr() == selectedDistrict!!.normalizeTr()
+
+                matchesSearch &&
+                        matchesFilter &&
+                        matchesFavorite &&
+                        matchesMinPrice &&
+                        matchesMaxPrice &&
+                        matchesRoom &&
+                        matchesCity &&
+                        matchesDistrict
             }
             .let { list ->
                 when (sortPriceAsc) {
@@ -100,7 +178,6 @@ fun HomeScreen(
                     .background(BackGroundWhite)
                     .statusBarsPadding()
             ) {
-                // Üst başlık satırı
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -202,6 +279,25 @@ fun HomeScreen(
                         .padding(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Surface(
+                        onClick = { showFilterSheet = true },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (activeDetailFilterCount > 0) BrandTerracotta else BackGroundWhite,
+                        border = if (activeDetailFilterCount > 0) null else BorderStroke(1.dp, BorderSubtle)
+                    ) {
+                        Text(
+                            text = if (activeDetailFilterCount > 0) {
+                                "Filtrele ($activeDetailFilterCount)"
+                            } else {
+                                "Filtrele"
+                            },
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (activeDetailFilterCount > 0) Color.White else TextMain,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                    }
+
                     HomeFilter.entries.forEach { filter ->
                         val isSelected = selectedFilter == filter
                         Surface(
@@ -321,6 +417,7 @@ fun HomeScreen(
 
             if (filteredListings.isEmpty()) {
                 item {
+                    val activeLocation = listOfNotNull(selectedCity, selectedDistrict).joinToString(", ")
                     Surface(
                         color = BackGroundWhite,
                         shape = RoundedCornerShape(12.dp),
@@ -332,10 +429,10 @@ fun HomeScreen(
                             modifier = Modifier.padding(vertical = 40.dp, horizontal = 24.dp)
                         ) {
                             Text(
-                                text = if (showOnlyFavorites) {
-                                    "Henüz favori ilanınız yok."
-                                } else {
-                                    "Aramanıza uygun ilan bulunamadı."
+                                text = when {
+                                    showOnlyFavorites -> "Henüz favori ilanınız yok."
+                                    activeLocation.isNotBlank() -> "$activeLocation için aramanıza uygun ilan bulunamadı."
+                                    else -> "Aramanıza uygun ilan bulunamadı."
                                 },
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium,
@@ -377,6 +474,303 @@ fun HomeScreen(
             }
         }
     }
+
+    if (showFilterSheet) {
+        FilterBottomSheet(
+            minPriceText = minPriceText,
+            maxPriceText = maxPriceText,
+            selectedRoom = selectedRoom,
+            selectedCity = selectedCity,
+            selectedDistrict = selectedDistrict,
+            availableRooms = availableRooms,
+            availableCities = availableCities,
+            districtsByCity = districtsByCity,
+            onDismiss = { showFilterSheet = false },
+            onApply = { minP, maxP, room, city, district ->
+                minPriceText = minP
+                maxPriceText = maxP
+                selectedRoom = room
+                selectedCity = city
+                selectedDistrict = district
+                showFilterSheet = false
+            },
+            onClear = {
+                minPriceText = ""
+                maxPriceText = ""
+                selectedRoom = null
+                selectedCity = null
+                selectedDistrict = null
+                showFilterSheet = false
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FilterBottomSheet(
+    minPriceText: String,
+    maxPriceText: String,
+    selectedRoom: String?,
+    selectedCity: String?,
+    selectedDistrict: String?,
+    availableRooms: List<String>,
+    availableCities: List<String>,
+    districtsByCity: Map<String, List<String>>,
+    onDismiss: () -> Unit,
+    onApply: (String, String, String?, String?, String?) -> Unit,
+    onClear: () -> Unit
+) {
+    var draftMin by remember { mutableStateOf(minPriceText) }
+    var draftMax by remember { mutableStateOf(maxPriceText) }
+    var draftRoom by remember { mutableStateOf(selectedRoom) }
+    var draftCity by remember { mutableStateOf(selectedCity) }
+    var draftDistrict by remember { mutableStateOf(selectedDistrict) }
+    var citySearch by remember { mutableStateOf("") }
+    var districtSearch by remember { mutableStateOf("") }
+
+    val visibleCities = remember(availableCities, citySearch) {
+        if (citySearch.isBlank()) {
+            availableCities
+        } else {
+            val query = citySearch.normalizeTr()
+            availableCities.filter { it.normalizeTr().contains(query) }
+        }
+    }
+
+    val availableDistricts = remember(draftCity, districtsByCity) {
+        val key = draftCity?.normalizeTr()
+        if (key.isNullOrBlank()) emptyList() else districtsByCity[key].orEmpty()
+    }
+
+    val visibleDistricts = remember(availableDistricts, districtSearch) {
+        if (districtSearch.isBlank()) {
+            availableDistricts
+        } else {
+            val query = districtSearch.normalizeTr()
+            availableDistricts.filter { it.normalizeTr().contains(query) }
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = BackGroundWhite
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Detaylı Filtreleme",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextMain
+                )
+                TextButton(onClick = onClear) {
+                    Text(
+                        text = "Temizle",
+                        fontSize = 13.sp,
+                        color = BrandTerracotta,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            // Fiyat Aralığı
+            Text(
+                text = "Fiyat Aralığı (TL)",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextMain
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = draftMin,
+                    onValueChange = { draftMin = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("Min fiyat", fontSize = 12.sp) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = draftMax,
+                    onValueChange = { draftMax = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("Max fiyat", fontSize = 12.sp) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Oda Sayısı / Tipi
+            Text(
+                text = if (draftRoom != null) "Oda Sayısı ($draftRoom)" else "Oda Sayısı",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextMain
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChoiceChip(
+                    label = "Tümü",
+                    selected = draftRoom == null,
+                    onClick = { draftRoom = null }
+                )
+                availableRooms.forEach { room ->
+                    FilterChoiceChip(
+                        label = room,
+                        selected = draftRoom == room,
+                        onClick = { draftRoom = if (draftRoom == room) null else room }
+                    )
+                }
+            }
+
+            // Şehir (81 İl + Arama)
+            Text(
+                text = if (draftCity != null) "Şehir ($draftCity)" else "Şehir (81 İl)",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextMain
+            )
+            OutlinedTextField(
+                value = citySearch,
+                onValueChange = { citySearch = it },
+                placeholder = { Text("Şehir ara (ör. Kayseri, İstanbul, Van)...", fontSize = 13.sp, color = TextMuted) },
+                singleLine = true,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChoiceChip(
+                    label = "Tümü",
+                    selected = draftCity == null,
+                    onClick = {
+                        draftCity = null
+                        draftDistrict = null
+                        districtSearch = ""
+                    }
+                )
+                visibleCities.forEach { city ->
+                    FilterChoiceChip(
+                        label = city,
+                        selected = draftCity == city,
+                        onClick = {
+                            val newCity = if (draftCity == city) null else city
+                            draftCity = newCity
+                            draftDistrict = null
+                            districtSearch = ""
+                        }
+                    )
+                }
+            }
+
+            // İlçe (Seçilen ilin tüm ilçeleri + arama)
+            if (draftCity != null) {
+                Text(
+                    text = if (draftDistrict != null) "İlçe ($draftDistrict)" else "İlçe ($draftCity)",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextMain
+                )
+                if (availableDistricts.size > 10) {
+                    OutlinedTextField(
+                        value = districtSearch,
+                        onValueChange = { districtSearch = it },
+                        placeholder = { Text("$draftCity ilçesi ara...", fontSize = 13.sp, color = TextMuted) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChoiceChip(
+                        label = "Tümü",
+                        selected = draftDistrict == null,
+                        onClick = { draftDistrict = null }
+                    )
+                    visibleDistricts.forEach { district ->
+                        FilterChoiceChip(
+                            label = district,
+                            selected = draftDistrict == district,
+                            onClick = {
+                                draftDistrict = if (draftDistrict == district) null else district
+                            }
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Button(
+                onClick = { onApply(draftMin, draftMax, draftRoom, draftCity, draftDistrict) },
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = BrandInk,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Text(
+                    text = "Filtreleri Uygula",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterChoiceChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) BrandInk else SurfaceMuted,
+        border = if (selected) null else BorderStroke(1.dp, BorderSubtle)
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) Color.White else TextMain,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+        )
+    }
 }
 
 @Composable
@@ -394,7 +788,6 @@ private fun ListingCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column {
-
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -66,6 +66,7 @@ fun ListingDetailScreen(
     val isAdmin = userRole == UserRole.ADMIN
     val isOwner = isAdmin && !currentUserId.isNullOrBlank() && listing.sellerId == currentUserId
     val displaySellerName = listing.sellerName.ifBlank { extras.sellerName }
+    val displaySellerPhone = extras.sellerPhone
     val displayDescription = listing.description.ifBlank { extras.description }
     val displayPropertyType = listing.propertyTypeLabel.ifBlank { "Daire" }
     val displayBuildingAge = listing.buildingAge?.let {
@@ -106,6 +107,26 @@ fun ListingDetailScreen(
     val mapQuery = listOf(listing.address, listing.neighborhood, listing.district, listing.city)
         .filter { it.isNotBlank() }
         .joinToString(", ")
+
+    val shareListing = {
+        val shareText = buildString {
+            appendLine(listing.title)
+            appendLine("Fiyat: ${listing.priceText}")
+            if (detailLocationText.isNotBlank()) {
+                appendLine("Konum: $detailLocationText")
+            }
+            appendLine("Özellikler: ${listing.rooms} · ${listing.areaSqm} m² · ${listing.floor}")
+            append("Mekan360 üzerinden paylaşıldı.")
+        }
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, listing.title)
+            putExtra(Intent.EXTRA_TEXT, shareText)
+        }
+        runCatching {
+            context.startActivity(Intent.createChooser(sendIntent, "İlanı Paylaş"))
+        }
+    }
 
     Scaffold(
         containerColor = SurfaceMuted,
@@ -296,7 +317,7 @@ fun ListingDetailScreen(
                     }
                 }
 
-                // Üst Geri ve Favori Butonları
+                // Üst Geri, Paylaş ve Favori Butonları
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -322,26 +343,47 @@ fun ListingDetailScreen(
                         )
                     }
 
-                    if (!isAdmin) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
                                 .background(BackGroundWhite.copy(alpha = 0.92f))
-                                .clickable {
-                                    if (isGuest) {
-                                        showGuestLoginDialog = true
-                                    } else {
-                                        onFavoriteToggle()
-                                    }
-                                }
+                                .clickable { shareListing() }
                         ) {
                             Text(
-                                text = if (isFavorite) "♥" else "♡",
-                                fontSize = 20.sp,
-                                color = if (isFavorite) BrandTerracotta else BrandInk
+                                text = "↗",
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = BrandInk
                             )
+                        }
+
+                        if (!isAdmin) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(BackGroundWhite.copy(alpha = 0.92f))
+                                    .clickable {
+                                        if (isGuest) {
+                                            showGuestLoginDialog = true
+                                        } else {
+                                            onFavoriteToggle()
+                                        }
+                                    }
+                            ) {
+                                Text(
+                                    text = if (isFavorite) "♥" else "♡",
+                                    fontSize = 20.sp,
+                                    color = if (isFavorite) BrandTerracotta else BrandInk
+                                )
+                            }
                         }
                     }
                 }
@@ -621,7 +663,7 @@ fun ListingDetailScreen(
                     }
                 }
 
-                // 6. İlan Sahibi Kartı (Telefon gizli — randevu sonrası paylaşılır)
+                // 6. İlan Sahibi Kartı
                 Surface(
                     color = BackGroundWhite,
                     shape = RoundedCornerShape(12.dp),
@@ -660,7 +702,7 @@ fun ListingDetailScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "İlan sahibi · İletişim randevu sonrası paylaşılır",
+                                text = "İlan sahibi · Ara, WhatsApp veya randevu al",
                                 fontSize = 12.sp,
                                 color = TextMuted
                             )
@@ -971,26 +1013,81 @@ fun ListingDetailScreen(
         )
     }
 
-    // Kullanıcı: İletişim Bilgilendirme Diyaloğu
+    // Kullanıcı: İletişim Seçenekleri (Ara / WhatsApp / Randevu)
     if (showContactInfoDialog) {
+        val cleanDigits = displaySellerPhone.filter { it.isDigit() }
+        val whatsappPhone = when {
+            cleanDigits.startsWith("90") -> cleanDigits
+            cleanDigits.startsWith("0") -> "9$cleanDigits"
+            else -> "90$cleanDigits"
+        }
+
         AlertDialog(
             onDismissRequest = { showContactInfoDialog = false },
             containerColor = BackGroundWhite,
             title = {
                 Text(
-                    text = "İletişim & Gizlilik",
+                    text = displaySellerName,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = TextMain
                 )
             },
             text = {
-                Text(
-                    text = "İlan sahibi ($displaySellerName) ile gizlilik gereği iletişim bilgileri randevu talebiniz onaylandığında \"Randevularım\" ekranında otomatik olarak paylaşılır.",
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    color = TextMuted
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "İlan sahibiyle doğrudan iletişime geçebilir veya randevu talebi oluşturabilirsiniz.",
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = TextMuted
+                    )
+
+                    if (cleanDigits.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                showContactInfoDialog = false
+                                val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleanDigits"))
+                                runCatching { context.startActivity(dialIntent) }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = TextMain),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                        ) {
+                            Text(
+                                text = "Telefonla Ara ($displaySellerPhone)",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                showContactInfoDialog = false
+                                val msg = "Merhaba, Mekan360'taki \"${listing.title}\" ilanınız için yazıyorum."
+                                val waUri = Uri.parse("https://wa.me/$whatsappPhone?text=${Uri.encode(msg)}")
+                                val waIntent = Intent(Intent.ACTION_VIEW, waUri)
+                                runCatching { context.startActivity(waIntent) }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF25D366),
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                        ) {
+                            Text(
+                                text = "WhatsApp ile Yaz",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
             },
             confirmButton = {
                 Button(
