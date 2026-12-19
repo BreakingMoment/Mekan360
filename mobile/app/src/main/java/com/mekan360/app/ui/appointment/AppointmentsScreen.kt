@@ -513,7 +513,7 @@ private fun AppointmentCard(
                     ?: if (isAdmin) "Kullanıcı" else "Yetkili Danışman"
             )
 
-            // Onaylanan randevularda (veya yöneticide) telefon bilgisi ve arama kısayolu
+            // Onaylanan randevularda (veya Satıcıde) telefon bilgisi ve arama kısayolu
             if (canShowContactPhone && contactPhone != null) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Surface(

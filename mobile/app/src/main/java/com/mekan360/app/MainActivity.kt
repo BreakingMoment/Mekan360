@@ -6,7 +6,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import com.mekan360.app.data.model.AppointmentStatus
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +32,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
+import com.mekan360.app.data.model.AppointmentStatus
 import com.mekan360.app.data.model.UserRole as DbUserRole
 import com.mekan360.app.model.Listing
 import com.mekan360.app.model.UserRole as UiUserRole
@@ -51,8 +51,10 @@ import com.mekan360.app.ui.profile.ArchivedListingsScreen
 import com.mekan360.app.ui.profile.MyActiveListingsScreen
 import com.mekan360.app.ui.profile.ProfileScreen
 import com.mekan360.app.ui.theme.Mekan360Theme
+import com.mekan360.app.ui.tour.VirtualTourScreen
 
 private const val UI_DEMO_MODE = false // Gerçek Supabase akışına dönmek için false yap
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,6 +78,7 @@ class MainActivity : ComponentActivity() {
                 val appointmentUiState by appointmentViewModel.uiState.collectAsState()
 
                 LaunchedEffect(uiState.currentProfile?.id) {
+                    homeViewModel.loadListings()
                     homeViewModel.loadFavorites()
                     homeViewModel.loadArchivedListings()
                     if (uiState.currentProfile?.id != null) {
@@ -90,6 +93,7 @@ class MainActivity : ComponentActivity() {
                 var selectedListing by remember { mutableStateOf<Listing?>(null) }
                 var editingListing by remember { mutableStateOf<Listing?>(null) }
                 var appointmentTargetListing by remember { mutableStateOf<Listing?>(null) }
+                var tourListing by remember { mutableStateOf<Listing?>(null) }
 
                 when {
                     uiState.isCheckingSession -> {
@@ -150,6 +154,15 @@ class MainActivity : ComponentActivity() {
                         }
 
                         when {
+                            tourListing != null -> {
+                                val currentTour = tourListing!!
+                                BackHandler { tourListing = null }
+                                VirtualTourScreen(
+                                    listing = currentTour,
+                                    onBackClick = { tourListing = null }
+                                )
+                            }
+
                             editingListing != null -> {
                                 val target = editingListing!!
                                 BackHandler(enabled = !homeUiState.isLoading) {
@@ -213,6 +226,7 @@ class MainActivity : ComponentActivity() {
                                     isFavorite = current.id in homeUiState.favoriteIds,
                                     onBackClick = { selectedListing = null },
                                     onFavoriteToggle = { homeViewModel.toggleFavorite(current.id) },
+                                    onStart360TourClick = { tourListing = current },
                                     onRequestAppointmentOrOfferClick = {
                                         appointmentViewModel.clearMessages()
                                         appointmentTargetListing = current
@@ -356,6 +370,15 @@ class MainActivity : ComponentActivity() {
                                     listings = homeUiState.listings,
                                     favoriteIds = homeUiState.favoriteIds,
                                     pendingAppointmentCount = appointmentUiState.appointments.count { it.status == AppointmentStatus.PENDING },
+                                    isLoading = homeUiState.isLoading,
+                                    errorMessage = homeUiState.errorMessage,
+                                    onRefresh = {
+                                        homeViewModel.loadListings()
+                                        homeViewModel.loadFavorites()
+                                        if (currentUserId != null) {
+                                            appointmentViewModel.loadAppointments()
+                                        }
+                                    },
                                     onFavoriteToggle = { listingId ->
                                         homeViewModel.toggleFavorite(listingId)
                                     },
@@ -397,7 +420,7 @@ class MainActivity : ComponentActivity() {
                                         text = if (isApproved) {
                                             "\"$listingTitle\" için yaptığınız randevu talebi onaylandı. Detaylara Randevularım ekranından ulaşabilirsiniz."
                                         } else {
-                                            "\"$listingTitle\" için yaptığınız randevu talebi satıcı tarafından reddedildi. Dilerseniz yeni bir tarih için talep oluşturabilirsiniz."
+                                            "\"$listingTitle\" için yaptığınız randevu talebi Satıcı tarafından reddedildi. Dilerseniz yeni bir tarih için talep oluşturabilirsiniz."
                                         },
                                         fontSize = 14.sp
                                     )
@@ -406,6 +429,7 @@ class MainActivity : ComponentActivity() {
                                     Button(
                                         onClick = {
                                             markAsSeen()
+                                            tourListing = null
                                             selectedListing = null
                                             editingListing = null
                                             appointmentTargetListing = null
@@ -454,12 +478,15 @@ class MainActivity : ComponentActivity() {
 
                     else -> {
                         LoginScreen(
+                            initialRole = uiState.savedRole,
+                            initialEmail = uiState.savedEmail,
+                            initialRememberMe = uiState.rememberMe,
                             isLoading = uiState.isLoading,
                             serverError = if (showForgotPasswordDialog) null else uiState.errorMessage,
                             infoMessage = uiState.infoMessage,
-                            onLoginClick = { email, password, role ->
+                            onLoginClick = { email, password, role, rememberMe ->
                                 activeMainScreen = "home"
-                                authViewModel.signIn(email, password, role)
+                                authViewModel.signIn(email, password, role, rememberMe)
                             },
                             onClearMessages = { authViewModel.clearMessages() },
                             onGuestContinue = {
@@ -564,8 +591,8 @@ private fun ForgotPasswordDialog(
             }
         }
     )
-
 }
+
 @Composable
 private fun Mekan360DemoApp() {
     var loggedInRole by remember { mutableStateOf<UiUserRole?>(null) }
@@ -575,6 +602,7 @@ private fun Mekan360DemoApp() {
     var showRegisterScreen by remember { mutableStateOf(false) }
     var showAddListingScreen by remember { mutableStateOf(false) }
     var selectedListing by remember { mutableStateOf<Listing?>(null) }
+    var tourListing by remember { mutableStateOf<Listing?>(null) }
     var showProfileDialog by remember { mutableStateOf(false) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
 
@@ -582,6 +610,15 @@ private fun Mekan360DemoApp() {
     var favoriteIds by remember { mutableStateOf(setOf<String>()) }
 
     when {
+        tourListing != null -> {
+            val currentTour = tourListing!!
+            BackHandler { tourListing = null }
+            VirtualTourScreen(
+                listing = currentTour,
+                onBackClick = { tourListing = null }
+            )
+        }
+
         // 1. İlan Ekleme Ekranı
         showAddListingScreen -> {
             BackHandler { showAddListingScreen = false }
@@ -610,6 +647,7 @@ private fun Mekan360DemoApp() {
                         favoriteIds + current.id
                     }
                 },
+                onStart360TourClick = { tourListing = current },
                 onDeleteListingClick = {
                     listings = listings.filterNot { it.id == current.id }
                     selectedListing = null
@@ -637,7 +675,7 @@ private fun Mekan360DemoApp() {
                                 Text("Üye olmadan ilanlara göz atıyorsunuz.")
                             } else {
                                 Text("E-posta: $loggedInEmail")
-                                Text("Rol: ${if (loggedInRole == UiUserRole.ADMIN) "Yönetici" else "Kullanıcı"}")
+                                Text("Rol: ${if (loggedInRole == UiUserRole.ADMIN) "Satıcı" else "Kullanıcı"}")
                             }
                         }
                     },
@@ -678,7 +716,7 @@ private fun Mekan360DemoApp() {
             LoginScreen(
                 infoMessage = infoMessage,
                 onClearMessages = { infoMessage = null },
-                onLoginClick = { email, _, role ->
+                onLoginClick = { email, _, role, _ ->
                     loggedInEmail = email
                     loggedInRole = role
                     isGuest = false

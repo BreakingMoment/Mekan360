@@ -27,19 +27,22 @@ import com.mekan360.app.ui.theme.*
 @Composable
 fun LoginScreen(
     initialRole: UserRole = UserRole.USER,
+    initialEmail: String = "",
+    initialRememberMe: Boolean = true,
     isLoading: Boolean = false,
     serverError: String? = null,
     infoMessage: String? = null,
-    onLoginClick: (email: String, password: String, role: UserRole) -> Unit = { _, _, _ -> },
+    onLoginClick: (email: String, password: String, role: UserRole, rememberMe: Boolean) -> Unit = { _, _, _, _ -> },
     onClearMessages: () -> Unit = {},
     onGuestContinue: () -> Unit = {},
     onNavigateToRegister: () -> Unit = {},
     onForgotPasswordClick: () -> Unit = {}
 ) {
-    var selectedRole by remember { mutableStateOf(initialRole) }
-    var email by remember { mutableStateOf("") }
+    var selectedRole by remember(initialRole) { mutableStateOf(initialRole) }
+    var email by remember(initialEmail) { mutableStateOf(initialEmail) }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
+    var rememberMe by remember(initialRememberMe) { mutableStateOf(initialRememberMe) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
     val isAdmin = selectedRole == UserRole.ADMIN
@@ -77,7 +80,7 @@ fun LoginScreen(
                 ) {
                     if (isAdmin) {
                         Text(
-                            text = "Yönetici hesapları yalnızca yetkili kişiler içindir.",
+                            text = "Satıcı hesapları yalnızca yetkili kişiler içindir.",
                             fontSize = 13.sp,
                             color = TextMuted
                         )
@@ -131,7 +134,7 @@ fun LoginScreen(
             Spacer(modifier = Modifier.height(36.dp))
 
             Text(
-                text = if (isAdmin) "Yönetici girişi " else "Giriş yap",
+                text = if (isAdmin) "Satıcı girişi " else "Giriş yap",
                 fontSize = 28.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = (-0.6).sp,
@@ -173,7 +176,7 @@ fun LoginScreen(
                     modifier = Modifier.weight(1f)
                 )
                 RoleTab(
-                    title = "Yönetici",
+                    title = "Satıcı",
                     selected = isAdmin,
                     onClick = {
                         if (!isLoading) {
@@ -190,7 +193,7 @@ fun LoginScreen(
 
             // E-posta
             Text(
-                text = if (isAdmin) "Yönetici e-posta" else "E-posta",
+                text = if (isAdmin) "Satıcı e-posta" else "E-posta",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 color = TextMain
@@ -275,6 +278,43 @@ fun LoginScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Beni hatırla / Oturumu açık tut
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = !isLoading) { rememberMe = !rememberMe }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(
+                    checked = rememberMe,
+                    onCheckedChange = if (isLoading) null else { checked -> rememberMe = checked },
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = BrandInk,
+                        uncheckedColor = TextMuted,
+                        checkmarkColor = Color.White
+                    ),
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = "Beni hatırla",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextMain
+                    )
+                    Text(
+                        text = "Uygulamayı tekrar açtığınızda oturumunuz açık kalır",
+                        fontSize = 12.sp,
+                        color = TextMuted
+                    )
+                }
+            }
+
             if (displayedError != null) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
@@ -294,7 +334,7 @@ fun LoginScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
             // Giriş butonu
             Button(
@@ -308,7 +348,7 @@ fun LoginScreen(
                         }
                         else -> {
                             validationError = null
-                            onLoginClick(email.trim(), password, selectedRole)
+                            onLoginClick(email.trim(), password, selectedRole, rememberMe)
                         }
                     }
                 },
@@ -330,7 +370,7 @@ fun LoginScreen(
                     )
                 } else {
                     Text(
-                        text = if (isAdmin) "Yönetici girişi yap" else "Giriş yap",
+                        text = if (isAdmin) "Satıcı girişi yap" else "Giriş yap",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -394,7 +434,7 @@ fun UserLoginPreview() {
     }
 }
 
-@Preview(name = "Yönetici Girişi", showBackground = true, showSystemUi = true)
+@Preview(name = "Satıcı Girişi", showBackground = true, showSystemUi = true)
 @Composable
 fun AdminLoginPreview() {
     Mekan360Theme {

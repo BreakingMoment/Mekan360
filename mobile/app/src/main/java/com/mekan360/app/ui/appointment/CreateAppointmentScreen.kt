@@ -184,7 +184,7 @@ fun CreateAppointmentScreen(
                             if (chosenHour == null) {
                                 validationError = "Lütfen uygun bir randevu saati seçin."
                             } else if (listing.sellerId.isBlank()) {
-                                validationError = "Bu ilanın satıcı bilgisi eksik olduğu için randevu oluşturulamıyor."
+                                validationError = "Bu ilanın Satıcı bilgisi eksik olduğu için randevu oluşturulamıyor."
                             } else {
                                 validationError = null
                                 val iso = buildAppointmentIsoString(

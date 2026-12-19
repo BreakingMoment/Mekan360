@@ -17,8 +17,10 @@ import com.mekan360.app.data.model.PropertyType as DbPropertyType
 import com.mekan360.app.data.repository.AuthRepository
 import com.mekan360.app.data.repository.FavoriteRepository
 import com.mekan360.app.data.repository.ListingRepository
+import com.mekan360.app.data.repository.TourRoomUpload
 import com.mekan360.app.model.Listing as UiListing
 import com.mekan360.app.model.ListingType as UiListingType
+import com.mekan360.app.model.parseTourRooms
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -154,6 +156,8 @@ class HomeViewModel(
                 }
             }
 
+            val tourRoomUploads = buildTourRoomUploads(context, uiListing)
+
             val dbListing = DbListing(
                 sellerId = "",
                 title = uiListing.title,
@@ -177,9 +181,12 @@ class HomeViewModel(
                 tour360Url = if (uiListing.has360Tour) "pending-360-tour" else null
             )
 
-            listingRepository.createListing(dbListing, imageBytesList)
+            listingRepository.createListing(dbListing, imageBytesList, tourRoomUploads)
                 .onSuccess {
-                    Log.d("HomeViewModel", "Yeni ilan Supabase'e eklendi: ${it.id} (${imageBytesList.size} fotograf)")
+                    Log.d(
+                        "HomeViewModel",
+                        "Yeni ilan Supabase'e eklendi: ${it.id} (${imageBytesList.size} fotograf,${tourRoomUploads.size} 360 oda)"
+                    )
                     loadListings()
                     onSuccess()
                 }
@@ -195,15 +202,46 @@ class HomeViewModel(
         }
     }
 
-    private fun readCompressedJpegBytes(context: Context, uriString: String): ByteArray? = runCatching {
+    private suspend fun buildTourRoomUploads(
+        context: Context,
+        uiListing: UiListing
+    ): List<TourRoomUpload> {
+        if (!uiListing.has360Tour) return emptyList()
+        val rawRooms = parseTourRooms(uiListing.tour360Url, fallbackToDemo = false)
+        if (rawRooms.isEmpty()) return emptyList()
+
+        return withContext(Dispatchers.IO) {
+            rawRooms.mapNotNull { room ->
+                if (room.imageUrl.startsWith("http://") || room.imageUrl.startsWith("https://")) {
+                    TourRoomUpload(name = room.name, existingUrl = room.imageUrl)
+                } else {
+                    readCompressedJpegBytes(
+                        context = context,
+                        uriString = room.imageUrl,
+                        maxSide = 4096,
+                        quality = 90
+                    )?.let { bytes ->
+                        TourRoomUpload(name = room.name, newBytes = bytes)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun readCompressedJpegBytes(
+        context: Context,
+        uriString: String,
+        maxSide: Int = 1280,
+        quality: Int = 80
+    ): ByteArray? = runCatching {
         val uri = Uri.parse(uriString)
         val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val source = ImageDecoder.createSource(context.contentResolver, uri)
             ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                val maxSide = maxOf(info.size.width, info.size.height)
-                if (maxSide > 1280) {
-                    val scale = 1280f / maxSide
+                val largest = maxOf(info.size.width, info.size.height)
+                if (largest > maxSide) {
+                    val scale = maxSide.toFloat() / largest
                     decoder.setTargetSize(
                         (info.size.width * scale).toInt().coerceAtLeast(1),
                         (info.size.height * scale).toInt().coerceAtLeast(1)
@@ -217,7 +255,7 @@ class HomeViewModel(
         } ?: return@runCatching null
 
         ByteArrayOutputStream().use { out ->
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 80, out)
+            bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
             out.toByteArray()
         }
     }.getOrNull()
@@ -242,6 +280,8 @@ class HomeViewModel(
                     readCompressedJpegBytes(context, uriStr)
                 }
             }
+
+            val tourRoomUploads = buildTourRoomUploads(context, uiListing)
 
             val dbListing = DbListing(
                 id = listingId,
@@ -271,7 +311,9 @@ class HomeViewModel(
                 listingId = listingId,
                 updatedListing = dbListing,
                 keptImageUrls = keptUrls,
-                newImageBytesList = newImageBytesList
+                newImageBytesList = newImageBytesList,
+                has360Tour = uiListing.has360Tour,
+                tourRoomUploads = tourRoomUploads
             )
                 .onSuccess {
                     Log.d("HomeViewModel", "Ilan guncellendi: $listingId")
@@ -348,6 +390,7 @@ class HomeViewModel(
             areaSqm = areaSqm ?: 0,
             floor = floor ?: "-",
             has360Tour = !tour360Url.isNullOrBlank(),
+            tour360Url = tour360Url,
             coverTintHex = tints[index % tints.size],
             photoUris = photoUrls,
             statusLabel = when (status) {

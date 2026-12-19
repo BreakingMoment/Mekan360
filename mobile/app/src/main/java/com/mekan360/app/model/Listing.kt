@@ -1,8 +1,5 @@
 package com.mekan360.app.model
 
-import android.health.connect.datatypes.FloorsClimbedRecord
-import kotlin.math.floor
-
 enum class ListingType(val label: String) {
     SALE("Satılık"),
     RENT("Kiralık")
@@ -21,6 +18,7 @@ data class Listing(
     val areaSqm: Int,
     val floor: String,
     val has360Tour: Boolean,
+    val tour360Url: String? = null,
     val coverTintHex: Long,
     val photoUris: List<String> = emptyList(),
     val statusLabel: String = "Aktif",

@@ -1,6 +1,8 @@
 package com.mekan360.app.ui.auth
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import android.content.Context
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.mekan360.app.data.model.UserRole as DbUserRole
 import com.mekan360.app.data.repository.AuthRepository
@@ -11,21 +13,42 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class AuthViewModel(
-    private val authRepository: AuthRepository = AuthRepository()
-) : ViewModel() {
+class AuthViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val _uiState = MutableStateFlow(AuthUiState())
+    private val authRepository = AuthRepository()
+    private val prefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val _uiState = MutableStateFlow(
+        AuthUiState(
+            rememberMe = prefs.getBoolean(KEY_REMEMBER_ME, true),
+            savedEmail = prefs.getString(KEY_SAVED_EMAIL, "").orEmpty(),
+            savedRole = readSavedRole()
+        )
+    )
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
 
     init {
         checkExistingSession()
     }
 
+    private fun readSavedRole(): UiUserRole {
+        val raw = prefs.getString(KEY_SAVED_ROLE, UiUserRole.USER.name)
+        return runCatching { UiUserRole.valueOf(raw ?: UiUserRole.USER.name) }
+            .getOrDefault(UiUserRole.USER)
+    }
+
     private fun checkExistingSession() {
         viewModelScope.launch {
             _uiState.update { it.copy(isCheckingSession = true) }
-            authRepository.getCurrentProfile()
+
+            val keepSession = prefs.getBoolean(KEY_REMEMBER_ME, true)
+            if (!keepSession) {
+                authRepository.clearStoredSession()
+                _uiState.update { it.copy(isCheckingSession = false, currentProfile = null) }
+                return@launch
+            }
+
+            authRepository.restoreSessionProfile()
                 .onSuccess { profile ->
                     _uiState.update {
                         it.copy(
@@ -41,13 +64,19 @@ class AuthViewModel(
         }
     }
 
-    fun signIn(email: String, password: String, selectedRole: UiUserRole) {
+    fun signIn(
+        email: String,
+        password: String,
+        selectedRole: UiUserRole,
+        rememberMe: Boolean = true
+    ) {
         viewModelScope.launch {
             _uiState.update {
                 it.copy(isLoading = true, errorMessage = null, infoMessage = null)
             }
 
-            authRepository.signIn(email.trim(), password)
+            val trimmedEmail = email.trim()
+            authRepository.signIn(trimmedEmail, password)
                 .onSuccess { profile ->
                     val isAuthorized = when (selectedRole) {
                         UiUserRole.ADMIN -> profile.role == DbUserRole.SELLER
@@ -57,9 +86,9 @@ class AuthViewModel(
                     if (!isAuthorized) {
                         authRepository.signOut()
                         val roleError = if (selectedRole == UiUserRole.ADMIN) {
-                            "Bu hesap yönetici yetkisine sahip değil."
+                            "Bu hesap Satıcı yetkisine sahip değil."
                         } else {
-                            "Yönetici hesabınızla lütfen 'Yönetici' sekmesinden giriş yapın."
+                            "Satıcı hesabınızla lütfen 'Satıcı' sekmesinden giriş yapın."
                         }
                         _uiState.update {
                             it.copy(
@@ -72,12 +101,26 @@ class AuthViewModel(
                         return@onSuccess
                     }
 
+                    prefs.edit().apply {
+                        putBoolean(KEY_REMEMBER_ME, rememberMe)
+                        if (rememberMe) {
+                            putString(KEY_SAVED_EMAIL, trimmedEmail)
+                            putString(KEY_SAVED_ROLE, selectedRole.name)
+                        } else {
+                            remove(KEY_SAVED_EMAIL)
+                            remove(KEY_SAVED_ROLE)
+                        }
+                    }.apply()
+
                     _uiState.update {
                         it.copy(
                             isLoading = false,
                             currentProfile = profile,
                             currentEmail = authRepository.getCurrentUserEmail().orEmpty(),
                             isGuest = false,
+                            rememberMe = rememberMe,
+                            savedEmail = if (rememberMe) trimmedEmail else "",
+                            savedRole = if (rememberMe) selectedRole else UiUserRole.USER,
                             errorMessage = null
                         )
                     }
@@ -143,8 +186,14 @@ class AuthViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             authRepository.signOut()
+            val remember = prefs.getBoolean(KEY_REMEMBER_ME, true)
             _uiState.update {
-                AuthUiState(isCheckingSession = false)
+                AuthUiState(
+                    isCheckingSession = false,
+                    rememberMe = remember,
+                    savedEmail = if (remember) prefs.getString(KEY_SAVED_EMAIL, "").orEmpty() else "",
+                    savedRole = if (remember) readSavedRole() else UiUserRole.USER
+                )
             }
         }
     }
@@ -154,23 +203,22 @@ class AuthViewModel(
             _uiState.update {
                 it.copy(isLoading = true, errorMessage = null, infoMessage = null)
             }
-            authRepository.resetPassword(email).onSuccess {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        infoMessage = "Şifre sıfırlama bağlantısı e-posta adresinize gönderildi."
-                    )
+            authRepository.resetPassword(email)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            infoMessage = "Şifre sıfırlama bağlantısı e-posta adresinize gönderildi."
+                        )
+                    }
+                    onSuccess()
                 }
-                onSuccess()
-            }
                 .onFailure { error ->
                     _uiState.update {
                         it.copy(
                             isLoading = false,
                             errorMessage = mapErrorMessage(error)
-
                         )
-
                     }
                 }
         }
@@ -201,6 +249,7 @@ class AuthViewModel(
 
             raw.contains("User already registered", ignoreCase = true) ->
                 "Bu e-posta adresi zaten kayıtlı."
+
             raw.contains("rate limit", ignoreCase = true) ||
                     raw.contains("over_email_send_rate_limit", ignoreCase = true) ->
                 "Çok fazla e-posta isteği gönderildi. Lütfen biraz bekleyip tekrar deneyin."
@@ -217,5 +266,12 @@ class AuthViewModel(
 
             else -> "İşlem sırasında bir hata oluştu. Lütfen tekrar deneyin."
         }
+    }
+
+    companion object {
+        private const val PREFS_NAME = "mekan360_auth_prefs"
+        private const val KEY_REMEMBER_ME = "remember_me"
+        private const val KEY_SAVED_EMAIL = "saved_email"
+        private const val KEY_SAVED_ROLE = "saved_role"
     }
 }

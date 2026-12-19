@@ -5,6 +5,9 @@ import com.mekan360.app.data.model.ListingFilter
 import com.mekan360.app.data.model.ListingImage
 import com.mekan360.app.data.model.ListingStatus
 import com.mekan360.app.data.remote.SupabaseClientProvider
+import com.mekan360.app.model.TourRoom
+import com.mekan360.app.model.encodeTourRooms
+import com.mekan360.app.model.parseTourRooms
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Order
@@ -22,6 +25,12 @@ private data class ListingImageInsert(
     val displayOrder: Int,
     @SerialName("is_cover")
     val isCover: Boolean
+)
+
+data class TourRoomUpload(
+    val name: String,
+    val existingUrl: String? = null,
+    val newBytes: ByteArray? = null
 )
 
 class ListingRepository(
@@ -121,7 +130,7 @@ class ListingRepository(
             .decodeList<ListingImage>()
     }
 
-    // 4. Giriş yapmış satıcının kendi tüm ilanlarını getir
+    // 4. Giriş yapmış Satıcının kendi tüm ilanlarını getir
     suspend fun getMyListings(): Result<List<Listing>> = runCatching {
         val userId = client.auth.currentUserOrNull()?.id
             ?: error("Oturum açık değil")
@@ -154,10 +163,12 @@ class ListingRepository(
             }
             .decodeList<Listing>()
     }
-    // 5. Yeni ilan oluştur (+ varsa fotoğraflarını Storage ve DB'ye kaydet)
+
+    // 5. Yeni ilan oluştur (+ varsa fotoğraflarını ve 360° odalarını Storage ve DB'ye kaydet)
     suspend fun createListing(
         listing: Listing,
-        imageBytesList: List<ByteArray> = emptyList()
+        imageBytesList: List<ByteArray> = emptyList(),
+        tourRoomUploads: List<TourRoomUpload> = emptyList()
     ): Result<Listing> = runCatching {
         val userId = client.auth.currentUserOrNull()?.id
             ?: error("İlan eklemek için giriş yapmalısınız")
@@ -185,6 +196,27 @@ class ListingRepository(
             client.from("listing_images").insert(imageRecords)
         }
 
+        if (tourRoomUploads.isNotEmpty()) {
+            val uploadedRooms = tourRoomUploads.mapNotNull { item ->
+                val finalUrl = when {
+                    item.newBytes != null -> storageRepository.uploadListingImage(createdId, item.newBytes).getOrThrow()
+                    !item.existingUrl.isNullOrBlank() -> item.existingUrl
+                    else -> null
+                }
+                finalUrl?.let { TourRoom(item.name, it) }
+            }
+            val encodedTour = encodeTourRooms(uploadedRooms)
+            if (encodedTour != null) {
+                client.from("listings")
+                    .update({
+                        set("tour_360_url", encodedTour)
+                    }) {
+                        filter { eq("id", createdId) }
+                    }
+                return@runCatching createdListing.copy(tour360Url = encodedTour)
+            }
+        }
+
         createdListing
     }
 
@@ -203,13 +235,42 @@ class ListingRepository(
             }
     }
 
-    // 6b. Aktif bir ilanı güncelle (bilgiler + fotoğraf ekleme/silme)
+    // 6b. Aktif bir ilanı güncelle (bilgiler + fotoğraf ve 360° tur ekleme/silme)
     suspend fun updateListing(
         listingId: String,
         updatedListing: Listing,
         keptImageUrls: List<String>,
-        newImageBytesList: List<ByteArray> = emptyList()
+        newImageBytesList: List<ByteArray> = emptyList(),
+        has360Tour: Boolean = !updatedListing.tour360Url.isNullOrBlank(),
+        tourRoomUploads: List<TourRoomUpload> = emptyList()
     ): Result<Listing> = runCatching {
+        val oldTourUrls = getListingById(listingId).getOrNull()
+            ?.let { parseTourRooms(it.tour360Url, fallbackToDemo = false).map { r -> r.imageUrl } }
+            .orEmpty()
+
+        val finalTourUrl: String? = when {
+            !has360Tour -> null
+            tourRoomUploads.isNotEmpty() -> {
+                val resolvedRooms = tourRoomUploads.mapNotNull { item ->
+                    val url = when {
+                        item.newBytes != null -> storageRepository.uploadListingImage(listingId, item.newBytes).getOrThrow()
+                        !item.existingUrl.isNullOrBlank() -> item.existingUrl
+                        else -> null
+                    }
+                    url?.let { TourRoom(item.name, it) }
+                }
+                encodeTourRooms(resolvedRooms) ?: "pending-360-tour"
+            }
+            else -> updatedListing.tour360Url ?: "pending-360-tour"
+        }
+
+        val keptTourUrlSet = parseTourRooms(finalTourUrl, fallbackToDemo = false)
+            .map { it.imageUrl }
+            .toSet()
+        oldTourUrls
+            .filter { it !in keptTourUrlSet && it.contains("/object/public/listing-images/") }
+            .forEach { storageRepository.deleteListingImage(it) }
+
         val updated = client.from("listings")
             .update({
                 set("title", updatedListing.title)
@@ -226,7 +287,7 @@ class ListingRepository(
                 set("city", updatedListing.city)
                 set("district", updatedListing.district)
                 set("neighborhood", updatedListing.neighborhood)
-                set("tour_360_url", updatedListing.tour360Url)
+                set("tour_360_url", finalTourUrl)
             }) {
                 filter { eq("id", listingId) }
                 select()

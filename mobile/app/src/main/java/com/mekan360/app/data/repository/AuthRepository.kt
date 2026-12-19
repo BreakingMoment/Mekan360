@@ -13,7 +13,7 @@ class AuthRepository {
 
     private val client = SupabaseClientProvider.client
 
-    // 1. Yeni kullanıcı kaydı (Faz 2'deki trigger otomatik Profile oluşturur)
+    // 1. Yeni kullanıcı kaydı
     suspend fun signUp(
         email: String,
         password: String,
@@ -38,7 +38,7 @@ class AuthRepository {
         }
     }
 
-    // 2. E-posta + şifre ile giriş yap ve kullanıcının profilini getir
+    // 2. E-posta ve şifre ile giriş yap, profili döndür
     suspend fun signIn(email: String, password: String): Result<Profile> = runCatching {
         client.auth.signInWith(Email) {
             this.email = email
@@ -52,7 +52,7 @@ class AuthRepository {
         client.auth.signOut()
     }
 
-    // 4. O an giriş yapmış kullanıcının profilini veritabanından çek
+    // 4. Aktif kullanıcının profilini veritabanından getir
     suspend fun getCurrentProfile(): Result<Profile?> = runCatching {
         val userId = client.auth.currentUserOrNull()?.id ?: return@runCatching null
         client.from("profiles")
@@ -64,7 +64,31 @@ class AuthRepository {
             .decodeSingleOrNull<Profile>()
     }
 
-    // 5. Kullanıcının kendi ad/telefon bilgisini güncelle
+    // 4b. Uygulama açılışında kayıtlı oturumu geri yükle (gerekirse token yenile)
+    suspend fun restoreSessionProfile(): Result<Profile?> = runCatching {
+        client.auth.awaitInitialization()
+        if (client.auth.currentSessionOrNull() == null) {
+            return@runCatching null
+        }
+
+        val profile = getCurrentProfile().getOrNull()
+        if (profile != null) {
+            return@runCatching profile
+        }
+
+        runCatching { client.auth.refreshCurrentSession() }
+        getCurrentProfile().getOrNull()
+    }
+
+    // 4c. "Beni hatırla" kapalıysa açılışta eski oturumu temizle
+    suspend fun clearStoredSession(): Result<Unit> = runCatching {
+        client.auth.awaitInitialization()
+        if (client.auth.currentSessionOrNull() != null) {
+            client.auth.signOut()
+        }
+    }
+
+    // 5. Profil bilgilerini güncelle
     suspend fun updateProfile(fullName: String, phone: String?): Result<Profile> = runCatching {
         val userId = client.auth.currentUserOrNull()?.id ?: error("Oturum açık değil")
         client.from("profiles")
@@ -80,7 +104,7 @@ class AuthRepository {
             .decodeSingle<Profile>()
     }
 
-    // 6. Şifre sıfırlama e-postası gönder
+    // 6. Şifre sıfırlama bağlantısı gönder
     suspend fun resetPassword(email: String): Result<Unit> = runCatching {
         client.auth.resetPasswordForEmail(
             email = email.trim(),
@@ -88,10 +112,10 @@ class AuthRepository {
         )
     }
 
-    // 7. Oturumu açık kullanıcının e-posta adresini döndür
+    // 7. Aktif kullanıcının e-posta adresini döndür
     fun getCurrentUserEmail(): String? = client.auth.currentUserOrNull()?.email
 
-    // 8. İlan detayında satıcı/danışman bilgilerini göstermek için ID ile profil getir
+    // 8. ID ile tek kullanıcı profili getir
     suspend fun getProfileById(userId: String): Result<Profile?> = runCatching {
         client.from("profiles")
             .select {
@@ -102,18 +126,20 @@ class AuthRepository {
             .decodeSingleOrNull<Profile>()
     }
 
-    // 8b. Birden fazla satıcının profilini tek sorguda getir
-    suspend fun getProfilesByIds(userIds: List<String>): Result<Map<String, Profile>> = runCatching {
+    // 8b. Birden fazla kullanıcının profilini tek sorguda getir
+    suspend fun getProfilesByIds(userIds: List<String>) = runCatching {
         val uniqueIds = userIds.filter { it.isNotBlank() }.distinct()
-        if (uniqueIds.isEmpty()) return@runCatching emptyMap()
-
-        client.from("profiles")
-            .select {
-                filter {
-                    isIn("id", uniqueIds)
+        if (uniqueIds.isEmpty()) {
+            emptyMap<String, Profile>()
+        } else {
+            client.from("profiles")
+                .select {
+                    filter {
+                        isIn("id", uniqueIds)
+                    }
                 }
-            }
-            .decodeList<Profile>()
-            .associateBy { it.id }
+                .decodeList<Profile>()
+                .associateBy { it.id }
+        }
     }
 }

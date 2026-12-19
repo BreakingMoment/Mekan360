@@ -66,7 +66,9 @@ fun ListingDetailScreen(
     val isAdmin = userRole == UserRole.ADMIN
     val isOwner = isAdmin && !currentUserId.isNullOrBlank() && listing.sellerId == currentUserId
     val displaySellerName = listing.sellerName.ifBlank { extras.sellerName }
-    val displaySellerPhone = extras.sellerPhone
+    val displaySellerPhone = listing.sellerPhone.ifBlank {
+        if (listing.sellerId.isBlank()) extras.sellerPhone else ""
+    }
     val displayDescription = listing.description.ifBlank { extras.description }
     val displayPropertyType = listing.propertyTypeLabel.ifBlank { "Daire" }
     val displayBuildingAge = listing.buildingAge?.let {
@@ -86,7 +88,6 @@ fun ListingDetailScreen(
     var showStatusDialog by remember { mutableStateOf(false) }
     var showContactInfoDialog by remember { mutableStateOf(false) }
     var showGuestLoginDialog by remember { mutableStateOf(false) }
-    var showTourSoonDialog by remember { mutableStateOf(false) }
     var showFullScreenGallery by remember { mutableStateOf(false) }
     var pendingArchiveStatus by remember { mutableStateOf<String?>(null) }
     val initialStatus = listing.statusLabel.ifBlank { extras.statusLabel }
@@ -433,7 +434,7 @@ fun ListingDetailScreen(
                         .padding(16.dp)
                 ) {
                     Text(
-                        text = "${pagerState.currentPage + 1} / $totalPageCount",
+                        text = "${pagerState.currentPage + 1} /$totalPageCount",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = Color.White,
@@ -544,10 +545,7 @@ fun ListingDetailScreen(
                 // 3. 360° Sanal Tur Kartı
                 if (listing.has360Tour) {
                     Surface(
-                        onClick = {
-                            onStart360TourClick()
-                            showTourSoonDialog = true
-                        },
+                        onClick = { onStart360TourClick() },
                         color = BrandInk,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -702,7 +700,11 @@ fun ListingDetailScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "İlan sahibi · Ara, WhatsApp veya randevu al",
+                                text = if (displaySellerPhone.isNotBlank()) {
+                                    "İlan sahibi · Ara, WhatsApp veya randevu al"
+                                } else {
+                                    "İlan sahibi · Randevu talep edebilirsiniz"
+                                },
                                 fontSize = 12.sp,
                                 color = TextMuted
                             )
@@ -754,7 +756,7 @@ fun ListingDetailScreen(
                     ) {
                         LocalUriImage(
                             uriString = listing.photoUris[page],
-                            contentDescription = "${listing.title} tam ekran ${page + 1}",
+                            contentDescription = "${listing.title} tam ekran${page + 1}",
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .fillMaxHeight(0.75f),
@@ -773,7 +775,7 @@ fun ListingDetailScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${fullPagerState.currentPage + 1} / ${listing.photoUris.size}",
+                        text = "${fullPagerState.currentPage + 1} /${listing.photoUris.size}",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White
@@ -794,41 +796,6 @@ fun ListingDetailScreen(
                 }
             }
         }
-    }
-
-    // 360° Tur Yakında Bilgilendirmesi
-    if (showTourSoonDialog) {
-        AlertDialog(
-            onDismissRequest = { showTourSoonDialog = false },
-            containerColor = BackGroundWhite,
-            title = {
-                Text(
-                    text = "360° Sanal Tur",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextMain
-                )
-            },
-            text = {
-                Text(
-                    text = "360° sanal tur görüntüleyici yakında aktif edilecektir. Bu sırada ilan fotoğraflarını inceleyebilir veya randevu talep edebilirsiniz.",
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    color = TextMuted
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = { showTourSoonDialog = false },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = BrandInk,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text("Tamam")
-                }
-            }
-        )
     }
 
     // Misafir Kullanıcı Giriş Uyarısı
@@ -874,7 +841,7 @@ fun ListingDetailScreen(
         )
     }
 
-    // Yönetici: Durum Değiştirme Diyaloğu (Sadece aktif ilanlarda)
+    // Satıcı: Durum Değiştirme Diyaloğu (Sadece aktif ilanlarda)
     if (showStatusDialog && !isArchived) {
         val statusOptions = listOf("Aktif", "Satıldı", "Kiralandı")
         AlertDialog(
@@ -926,7 +893,7 @@ fun ListingDetailScreen(
         )
     }
 
-    // Yönetici: Satıldı / Kiralandı Geri Dönüşsüz Onay Diyaloğu
+    // Satıcı: Satıldı / Kiralandı Geri Dönüşsüz Onay Diyaloğu
     val archiveTarget = pendingArchiveStatus
     if (archiveTarget != null) {
         AlertDialog(
@@ -971,7 +938,7 @@ fun ListingDetailScreen(
         )
     }
 
-    // Yönetici: Silme Onay Diyaloğu
+    // Satıcı: Silme Onay Diyaloğu
     if (showDeleteDialog && isOwner) {
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
@@ -1036,7 +1003,11 @@ fun ListingDetailScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "İlan sahibiyle doğrudan iletişime geçebilir veya randevu talebi oluşturabilirsiniz.",
+                        text = if (cleanDigits.isNotBlank()) {
+                            "İlan sahibiyle doğrudan iletişime geçebilir veya randevu talebi oluşturabilirsiniz."
+                        } else {
+                            "İlan sahibi telefon numarası paylaşmamış. Doğrudan randevu talebi oluşturabilirsiniz."
+                        },
                         fontSize = 14.sp,
                         lineHeight = 20.sp,
                         color = TextMuted
@@ -1175,7 +1146,7 @@ fun ListingDetailUserPreview() {
     }
 }
 
-@Preview(name = "İlan Detay - Yönetici", showBackground = true, showSystemUi = true)
+@Preview(name = "İlan Detay - Satıcı", showBackground = true, showSystemUi = true)
 @Composable
 fun ListingDetailAdminPreview() {
     Mekan360Theme {

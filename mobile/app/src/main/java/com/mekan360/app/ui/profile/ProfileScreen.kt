@@ -76,7 +76,7 @@ fun ProfileScreen(
                             shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
-                                text = "Yönetici",
+                                text = "Satıcı",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = BrandTerracotta,
@@ -266,7 +266,7 @@ fun ProfileScreen(
                         ProfileDivider()
                         ProfileInfoRow(
                             label = "Hesap türü",
-                            value = if (isAdmin) "Yönetici" else "Kullanıcı"
+                            value = if (isAdmin) "Satıcı" else "Kullanıcı"
                         )
                         if (isAdmin) {
                             ProfileDivider()
@@ -473,13 +473,13 @@ fun UserProfilePreview() {
     }
 }
 
-@Preview(name = "Profil - Yönetici", showBackground = true, showSystemUi = true)
+@Preview(name = "Profil - Satıcı", showBackground = true, showSystemUi = true)
 @Composable
 fun AdminProfilePreview() {
     Mekan360Theme {
         ProfileScreen(
             userRole = UserRole.ADMIN,
-            fullName = "Yönetici Hesabı",
+            fullName = "Satıcı Hesabı",
             email = "yonetici@mekan360.com",
             totalListingCount = 5,
             pendingAppointmentCount = 2

@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +56,9 @@ fun HomeScreen(
     listings: List<Listing> = sampleListings,
     favoriteIds: Set<String>? = null,
     pendingAppointmentCount: Int = 0,
+    isLoading: Boolean = false,
+    errorMessage: String? = null,
+    onRefresh: () -> Unit = {},
     onFavoriteToggle: ((String) -> Unit)? = null,
     onListingClick: (Listing) -> Unit = {},
     onAddListingClick: () -> Unit = {},
@@ -208,7 +212,7 @@ fun HomeScreen(
                                 border = BorderStroke(1.dp, BorderSubtle)
                             ) {
                                 Text(
-                                    text = "Yönetici",
+                                    text = "Satıcı",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = TextMuted,
@@ -376,100 +380,164 @@ fun HomeScreen(
             }
         }
     ) { innerPadding ->
-        LazyColumn(
+        PullToRefreshBox(
+            isRefreshing = isLoading && listings.isNotEmpty(),
+            onRefresh = onRefresh,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(innerPadding)
         ) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            if (isLoading && listings.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "${filteredListings.size} ilan",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = TextMuted
-                    )
-                    Text(
-                        text = when (sortPriceAsc) {
-                            null -> "Sırala: Varsayılan"
-                            true -> "Fiyat: Artan ↑"
-                            false -> "Fiyat: Azalan ↓"
-                        },
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = TextMain,
-                        modifier = Modifier.clickable {
-                            sortPriceAsc = when (sortPriceAsc) {
-                                null -> true
-                                true -> false
-                                false -> null
-                            }
-                        }
-                    )
-                }
-            }
-
-            if (filteredListings.isEmpty()) {
-                item {
-                    val activeLocation = listOfNotNull(selectedCity, selectedDistrict).joinToString(", ")
-                    Surface(
-                        color = BackGroundWhite,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, BorderSubtle),
-                        modifier = Modifier.fillMaxWidth()
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(vertical = 40.dp, horizontal = 24.dp)
-                        ) {
-                            Text(
-                                text = when {
-                                    showOnlyFavorites -> "Henüz favori ilanınız yok."
-                                    activeLocation.isNotBlank() -> "$activeLocation için aramanıza uygun ilan bulunamadı."
-                                    else -> "Aramanıza uygun ilan bulunamadı."
-                                },
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = TextMain
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = if (showOnlyFavorites) {
-                                    "İlanlardaki kalp butonuna basarak kaydedebilirsiniz."
-                                } else {
-                                    "Filtreleri temizleyip tekrar deneyin."
-                                },
-                                fontSize = 13.sp,
-                                color = TextMuted
-                            )
-                        }
+                        CircularProgressIndicator(
+                            color = BrandInk,
+                            strokeWidth = 2.5.dp
+                        )
+                        Text(
+                            text = "İlanlar yükleniyor...",
+                            fontSize = 14.sp,
+                            color = TextMuted
+                        )
                     }
                 }
             } else {
-                items(filteredListings, key = { it.id }) { listing ->
-                    val isFav = listing.id in effectiveFavoriteIds
-                    ListingCard(
-                        listing = listing,
-                        isFavorite = isFav,
-                        onFavoriteToggle = {
-                            if (onFavoriteToggle != null) {
-                                onFavoriteToggle(listing.id)
-                            } else {
-                                localFavoriteIds = if (isFav) {
-                                    localFavoriteIds - listing.id
-                                } else {
-                                    localFavoriteIds + listing.id
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    if (!errorMessage.isNullOrBlank()) {
+                        item {
+                            Surface(
+                                color = DangerRed.copy(alpha = 0.08f),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.3f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = errorMessage,
+                                        fontSize = 13.sp,
+                                        color = DangerRed,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Tekrar Dene",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = BrandTerracotta,
+                                        modifier = Modifier
+                                            .clickable { onRefresh() }
+                                            .padding(vertical = 4.dp)
+                                    )
                                 }
                             }
-                        },
-                        onClick = { onListingClick(listing) }
-                    )
+                        }
+                    }
+
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${filteredListings.size} ilan",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TextMuted
+                            )
+                            Text(
+                                text = when (sortPriceAsc) {
+                                    null -> "Sırala: Varsayılan"
+                                    true -> "Fiyat: Artan ↑"
+                                    false -> "Fiyat: Azalan ↓"
+                                },
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TextMain,
+                                modifier = Modifier.clickable {
+                                    sortPriceAsc = when (sortPriceAsc) {
+                                        null -> true
+                                        true -> false
+                                        false -> null
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    if (filteredListings.isEmpty()) {
+                        item {
+                            val activeLocation = listOfNotNull(selectedCity, selectedDistrict).joinToString(", ")
+                            Surface(
+                                color = BackGroundWhite,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, BorderSubtle),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.padding(vertical = 40.dp, horizontal = 24.dp)
+                                ) {
+                                    Text(
+                                        text = when {
+                                            showOnlyFavorites -> "Henüz favori ilanınız yok."
+                                            activeLocation.isNotBlank() -> "$activeLocation için aramanıza uygun ilan bulunamadı."
+                                            else -> "Aramanıza uygun ilan bulunamadı."
+                                        },
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = TextMain
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = if (showOnlyFavorites) {
+                                            "İlanlardaki kalp butonuna basarak kaydedebilirsiniz."
+                                        } else {
+                                            "Filtreleri temizleyip tekrar deneyin."
+                                        },
+                                        fontSize = 13.sp,
+                                        color = TextMuted
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        items(filteredListings, key = { it.id }) { listing ->
+                            val isFav = listing.id in effectiveFavoriteIds
+                            ListingCard(
+                                listing = listing,
+                                isFavorite = isFav,
+                                onFavoriteToggle = {
+                                    if (onFavoriteToggle != null) {
+                                        onFavoriteToggle(listing.id)
+                                    } else {
+                                        localFavoriteIds = if (isFav) {
+                                            localFavoriteIds - listing.id
+                                        } else {
+                                            localFavoriteIds + listing.id
+                                        }
+                                    }
+                                },
+                                onClick = { onListingClick(listing) }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -973,7 +1041,7 @@ fun HomeUserPreview() {
     }
 }
 
-@Preview(name = "Ana Sayfa - Yönetici", showBackground = true, showSystemUi = true)
+@Preview(name = "Ana Sayfa - Satıcı", showBackground = true, showSystemUi = true)
 @Composable
 fun HomeAdminPreview() {
     Mekan360Theme {
