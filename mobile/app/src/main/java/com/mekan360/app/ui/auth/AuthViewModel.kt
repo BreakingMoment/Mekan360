@@ -198,6 +198,38 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateProfile(
+        fullName: String,
+        phone: String?,
+        onSuccess: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, infoMessage = null) }
+            authRepository.updateProfile(
+                fullName = fullName.trim(),
+                phone = phone?.trim()?.takeIf { it.isNotEmpty() }
+            )
+                .onSuccess { updatedProfile ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            currentProfile = updatedProfile,
+                            errorMessage = null
+                        )
+                    }
+                    onSuccess()
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = mapErrorMessage(error)
+                        )
+                    }
+                }
+        }
+    }
+
     fun resetPassword(email: String, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
             _uiState.update {

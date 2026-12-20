@@ -33,6 +33,7 @@ import com.mekan360.app.model.UserRole
 import com.mekan360.app.model.sampleListings
 import com.mekan360.app.ui.components.LocalUriImage
 import com.mekan360.app.ui.theme.*
+import kotlinx.coroutines.launch
 
 private enum class HomeFilter(val label: String) {
     ALL("Tümü"),
@@ -57,12 +58,14 @@ fun HomeScreen(
     userRole: UserRole = UserRole.USER,
     listings: List<Listing> = sampleListings,
     favoriteIds: Set<String>? = null,
+    isGuest: Boolean = false,
     pendingAppointmentCount: Int = 0,
     isLoading: Boolean = false,
     errorMessage: String? = null,
     currency: AppCurrency = AppCurrency.TRY,
     onRefresh: () -> Unit = {},
     onFavoriteToggle: ((String) -> Unit)? = null,
+    onRequireLoginClick: () -> Unit = {},
     onListingClick: (Listing) -> Unit = {},
     onAddListingClick: () -> Unit = {},
     onProfileClick: () -> Unit = {}
@@ -73,6 +76,9 @@ fun HomeScreen(
     var localFavoriteIds by remember { mutableStateOf(setOf<String>()) }
     val effectiveFavoriteIds = favoriteIds ?: localFavoriteIds
     var showOnlyFavorites by remember { mutableStateOf(false) }
+    var showGuestLoginDialog by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
 
     // Detaylı filtre state'leri
     var showFilterSheet by remember { mutableStateOf(false) }
@@ -122,7 +128,8 @@ fun HomeScreen(
         maxPriceText,
         selectedRoom,
         selectedCity,
-        selectedDistrict
+        selectedDistrict,
+        currency
     ) {
         val minPrice = minPriceText.filter { it.isDigit() }.toLongOrNull()
         val maxPrice = maxPriceText.filter { it.isDigit() }.toLongOrNull()
@@ -144,9 +151,9 @@ fun HomeScreen(
 
                 val matchesFavorite = !showOnlyFavorites || item.id in effectiveFavoriteIds
 
-                val priceLong = item.priceValue.toLong()
-                val matchesMinPrice = minPrice == null || priceLong >= minPrice
-                val matchesMaxPrice = maxPrice == null || priceLong <= maxPrice
+                val displayPrice = (item.priceValue / currency.tlPerUnit).toLong().coerceAtLeast(1L)
+                val matchesMinPrice = minPrice == null || displayPrice >= minPrice
+                val matchesMaxPrice = maxPrice == null || displayPrice <= maxPrice
                 val matchesRoom = selectedRoom == null ||
                         item.rooms.normalizeTr() == selectedRoom!!.normalizeTr() ||
                         (selectedRoom == "Stüdyo (1+0)" && (
@@ -178,6 +185,17 @@ fun HomeScreen(
 
     Scaffold(
         containerColor = SurfaceMuted,
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = BrandInk,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+        },
         topBar = {
             Column(
                 modifier = Modifier
@@ -528,13 +546,29 @@ fun HomeScreen(
                                 currency = currency,
                                 isFavorite = isFav,
                                 onFavoriteToggle = {
-                                    if (onFavoriteToggle != null) {
-                                        onFavoriteToggle(listing.id)
+                                    if (isGuest) {
+                                        showGuestLoginDialog = true
                                     } else {
-                                        localFavoriteIds = if (isFav) {
-                                            localFavoriteIds - listing.id
+                                        val wasFav = isFav
+                                        if (onFavoriteToggle != null) {
+                                            onFavoriteToggle(listing.id)
                                         } else {
-                                            localFavoriteIds + listing.id
+                                            localFavoriteIds = if (wasFav) {
+                                                localFavoriteIds - listing.id
+                                            } else {
+                                                localFavoriteIds + listing.id
+                                            }
+                                        }
+                                        coroutineScope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar(
+                                                message = if (wasFav) {
+                                                    "İlan favorilerden çıkarıldı."
+                                                } else {
+                                                    "İlan favorilerinize eklendi ♥"
+                                                },
+                                                duration = SnackbarDuration.Short
+                                            )
                                         }
                                     }
                                 },
@@ -549,6 +583,7 @@ fun HomeScreen(
 
     if (showFilterSheet) {
         FilterBottomSheet(
+            currency = currency,
             minPriceText = minPriceText,
             maxPriceText = maxPriceText,
             selectedRoom = selectedRoom,
@@ -576,11 +611,54 @@ fun HomeScreen(
             }
         )
     }
+
+    if (showGuestLoginDialog) {
+        AlertDialog(
+            onDismissRequest = { showGuestLoginDialog = false },
+            containerColor = BackGroundWhite,
+            title = {
+                Text(
+                    text = "Giriş Yapmanız Gerekiyor",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextMain
+                )
+            },
+            text = {
+                Text(
+                    text = "İlanları favorilere eklemek için hesabınıza giriş yapmalısınız.",
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = TextMuted
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showGuestLoginDialog = false
+                        onRequireLoginClick()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BrandInk,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Giriş Yap")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGuestLoginDialog = false }) {
+                    Text("Vazgeç", color = TextMuted)
+                }
+            }
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FilterBottomSheet(
+    currency: AppCurrency,
     minPriceText: String,
     maxPriceText: String,
     selectedRoom: String?,
@@ -659,7 +737,7 @@ private fun FilterBottomSheet(
 
             // Fiyat Aralığı
             Text(
-                text = "Fiyat Aralığı (TL)",
+                text = "Fiyat Aralığı (${currency.symbol})",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = TextMain

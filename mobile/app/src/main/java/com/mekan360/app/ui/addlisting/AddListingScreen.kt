@@ -49,6 +49,8 @@ private val tourRoomOptions = listOf("Salon", "Mutfak", "Yatak Odası", "Banyo",
 fun AddListingScreen(
     initialListing: Listing? = null,
     isSubmitting: Boolean = false,
+    serverError: String? = null,
+    onClearError: () -> Unit = {},
     onBackClick: () -> Unit = {},
     onPublishListing: (Listing) -> Unit = {}
 ) {
@@ -72,6 +74,9 @@ fun AddListingScreen(
     }
     var neighborhood by remember(initialListing?.id) {
         mutableStateOf(initialListing?.neighborhood.orEmpty())
+    }
+    var address by remember(initialListing?.id) {
+        mutableStateOf(initialListing?.address.orEmpty())
     }
 
     val locationRepository = remember { LocationRepository() }
@@ -183,7 +188,7 @@ fun AddListingScreen(
         (tourRoomOptions + initialTourRooms.map { it.name }).distinct()
     }
     var has360Tour by remember(initialListing?.id) {
-        mutableStateOf(initialListing?.has360Tour ?: true)
+        mutableStateOf(initialListing?.has360Tour ?: false)
     }
     var selectedTourRooms by remember(initialListing?.id) {
         mutableStateOf(
@@ -194,6 +199,8 @@ fun AddListingScreen(
         mutableStateOf(initialTourRooms.associate { it.name to it.imageUrl })
     }
     var pendingTourPhotoRoom by remember { mutableStateOf<String?>(null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val displayedError = errorMessage ?: serverError
 
     val tourPhotoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -201,11 +208,10 @@ fun AddListingScreen(
         val targetRoom = pendingTourPhotoRoom
         if (uri != null && targetRoom != null) {
             tourRoomPhotos = tourRoomPhotos + (targetRoom to uri.toString())
+            errorMessage = null
         }
         pendingTourPhotoRoom = null
     }
-
-    var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val inputColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = BackGroundWhite,
@@ -288,9 +294,9 @@ fun AddListingScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 14.dp)
                 ) {
-                    if (errorMessage != null) {
+                    if (displayedError != null) {
                         Text(
-                            text = errorMessage!!,
+                            text = displayedError,
                             fontSize = 13.sp,
                             color = DangerRed,
                             modifier = Modifier.padding(bottom = 10.dp)
@@ -305,6 +311,14 @@ fun AddListingScreen(
                                 customRoom.trim()
                             } else {
                                 selectedRoom
+                            }
+
+                            val missingTourRooms = if (has360Tour) {
+                                allTourRoomChips.filter {
+                                    it in selectedTourRooms && tourRoomPhotos[it].isNullOrBlank()
+                                }
+                            } else {
+                                emptyList()
                             }
 
                             when {
@@ -333,11 +347,16 @@ fun AddListingScreen(
                                 }
 
                                 has360Tour && selectedTourRooms.isEmpty() -> {
-                                    errorMessage = "360° tur için en az 1 oda seçin."
+                                    errorMessage = "360° tur için en az 1 oda seçin veya 360° turu kapatın."
+                                }
+
+                                has360Tour && missingTourRooms.isNotEmpty() -> {
+                                    errorMessage = "360° tur için fotoğraf yüklemeniz gerekiyor (${missingTourRooms.joinToString(", ")}). Fotoğraf eklemeyecekseniz 360° turu kapatın."
                                 }
 
                                 else -> {
                                     errorMessage = null
+                                    onClearError()
                                     val orderedRooms = allTourRoomChips
                                         .filter { it in selectedTourRooms }
                                         .mapNotNull { roomName ->
@@ -346,7 +365,7 @@ fun AddListingScreen(
                                     val encodedTour360 = if (!has360Tour) {
                                         null
                                     } else {
-                                        encodeTourRooms(orderedRooms) ?: "pending-360-tour"
+                                        encodeTourRooms(orderedRooms)
                                     }
 
                                     val newListing = Listing(
@@ -373,7 +392,8 @@ fun AddListingScreen(
                                         propertyTypeLabel = propertyTypeLabel,
                                         buildingAge = buildingAgeInput.filter { it.isDigit() }.toIntOrNull(),
                                         balconyCount = balconyCountInput.filter { it.isDigit() }.toIntOrNull(),
-                                        heatingType = heatingType
+                                        heatingType = heatingType,
+                                        address = address.trim()
                                     )
                                     onPublishListing(newListing)
                                 }
@@ -549,6 +569,20 @@ fun AddListingScreen(
                     onClick = { showNeighborhoodPicker = true }
                 )
             }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            FieldLabel("Açık adres (opsiyonel)")
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = address,
+                onValueChange = { address = it },
+                placeholder = { Text("Örn. Papatya Cad. No:14 (Haritada Gör için)", color = TextMuted) },
+                singleLine = true,
+                shape = RoundedCornerShape(10.dp),
+                colors = inputColors,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             Spacer(modifier = Modifier.height(20.dp))
 
@@ -964,7 +998,7 @@ fun AddListingScreen(
                         if (activeTourRoomList.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = "Odaların 360° / panoramik fotoğrafları (opsiyonel)",
+                                text = "Odaların 360° / panoramik fotoğrafları (zorunlu)",
                                 fontSize = 12.sp,
                                 color = TextMuted
                             )
@@ -1011,10 +1045,10 @@ fun AddListingScreen(
                                                         text = if (photoUri != null) {
                                                             "360° görsel seçildi"
                                                         } else {
-                                                            "Seçilmezse örnek tur kullanılır"
+                                                            "360° fotoğraf seçilmedi (zorunlu)"
                                                         },
                                                         fontSize = 11.sp,
-                                                        color = TextMuted
+                                                        color = if (photoUri != null) TextMuted else DangerRed
                                                     )
                                                 }
                                             }

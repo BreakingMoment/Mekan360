@@ -16,7 +16,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mekan360.app.model.AppCurrency
 import com.mekan360.app.model.Listing
+import com.mekan360.app.model.formatListingPrice
 import com.mekan360.app.ui.components.LocalUriImage
 import com.mekan360.app.ui.theme.*
 
@@ -29,6 +31,7 @@ private enum class ArchiveFilter(val label: String) {
 @Composable
 fun ArchivedListingsScreen(
     archivedListings: List<Listing>,
+    currency: AppCurrency = AppCurrency.TRY,
     onBackClick: () -> Unit,
     onListingClick: (Listing) -> Unit
 ) {
@@ -201,7 +204,7 @@ fun ArchivedListingsScreen(
 
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Text(
-                                    text = listing.priceText,
+                                    text = formatListingPrice(listing.priceValue, listing.type, currency),
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = TextMain

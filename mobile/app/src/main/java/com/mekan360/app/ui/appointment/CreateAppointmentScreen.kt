@@ -20,7 +20,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mekan360.app.data.model.MeetingType
+import com.mekan360.app.model.AppCurrency
 import com.mekan360.app.model.Listing
+import com.mekan360.app.model.formatListingPrice
 import com.mekan360.app.model.sampleListings
 import com.mekan360.app.ui.components.LocalUriImage
 import com.mekan360.app.ui.theme.*
@@ -42,6 +44,8 @@ private data class DayOption(
 @Composable
 fun CreateAppointmentScreen(
     listing: Listing,
+    currency: AppCurrency = AppCurrency.TRY,
+    bookedSlotKeys: Set<String> = emptySet(),
     isSubmitting: Boolean = false,
     serverError: String? = null,
     onBackClick: () -> Unit = {},
@@ -87,10 +91,21 @@ fun CreateAppointmentScreen(
     val selectedDay = dayOptions[selectedDayIndex]
     val displayedError = validationError ?: serverError
 
-    LaunchedEffect(selectedDayIndex) {
+    LaunchedEffect(selectedDayIndex, bookedSlotKeys) {
         val currentSelection = selectedHour
-        if (selectedDay.isToday && currentSelection != null && currentSelection <= currentHour) {
-            selectedHour = null
+        if (currentSelection != null) {
+            val isPast = selectedDay.isToday && currentSelection <= currentHour
+            val slotKey = String.format(
+                Locale.US,
+                "%04d-%02d-%02d_%02d",
+                selectedDay.year,
+                selectedDay.monthZeroBased + 1,
+                selectedDay.dayOfMonth,
+                currentSelection
+            )
+            if (isPast || slotKey in bookedSlotKeys) {
+                selectedHour = null
+            }
         }
     }
 
@@ -266,7 +281,7 @@ fun CreateAppointmentScreen(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = listing.priceText,
+                            text = formatListingPrice(listing.priceValue, listing.type, currency),
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = TextMain
@@ -462,8 +477,18 @@ fun CreateAppointmentScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             rowHours.forEach { hour ->
-                                val isDisabled = selectedDay.isToday && hour <= currentHour
-                                val isSelected = selectedHour == hour
+                                val slotKey = String.format(
+                                    Locale.US,
+                                    "%04d-%02d-%02d_%02d",
+                                    selectedDay.year,
+                                    selectedDay.monthZeroBased + 1,
+                                    selectedDay.dayOfMonth,
+                                    hour
+                                )
+                                val isBooked = slotKey in bookedSlotKeys
+                                val isPast = selectedDay.isToday && hour <= currentHour
+                                val isDisabled = isPast || isBooked
+                                val isSelected = selectedHour == hour && !isDisabled
                                 Surface(
                                     onClick = {
                                         if (!isSubmitting && !isDisabled) {
@@ -485,12 +510,17 @@ fun CreateAppointmentScreen(
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(
-                                            text = String.format(Locale.US, "%02d:00", hour),
-                                            fontSize = 13.sp,
+                                            text = if (isBooked) {
+                                                "${String.format(Locale.US, "%02d:00", hour)} · Dolu"
+                                            } else {
+                                                String.format(Locale.US, "%02d:00", hour)
+                                            },
+                                            fontSize = if (isBooked) 11.sp else 13.sp,
                                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                             color = when {
                                                 isSelected -> Color.White
-                                                isDisabled -> TextMuted.copy(alpha = 0.4f)
+                                                isBooked -> DangerRed.copy(alpha = 0.75f)
+                                                isPast -> TextMuted.copy(alpha = 0.4f)
                                                 else -> TextMain
                                             }
                                         )

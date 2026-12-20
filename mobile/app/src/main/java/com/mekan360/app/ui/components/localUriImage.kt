@@ -1,9 +1,11 @@
 package com.mekan360.app.ui.components
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
+import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -16,10 +18,50 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.ConcurrentHashMap
 
-private val remoteBitmapCache = ConcurrentHashMap<String, ImageBitmap>()
+private const val MAX_DECODE_SIDE = 1080
+
+private val remoteBitmapCache: LruCache<String, Bitmap> = object : LruCache<String, Bitmap>(
+    ((Runtime.getRuntime().maxMemory() / 1024L) / 8L).toInt().coerceIn(8 * 1024, 32 * 1024)
+) {
+    override fun sizeOf(key: String, value: Bitmap): Int {
+        return (value.byteCount / 1024).coerceAtLeast(1)
+    }
+}
+
+private fun decodeSampledBytes(bytes: ByteArray, maxSide: Int = MAX_DECODE_SIDE): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    val srcMax = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+    var sampleSize = 1
+    while (srcMax / (sampleSize * 2) >= maxSide) {
+        sampleSize *= 2
+    }
+    return BitmapFactory.decodeByteArray(
+        bytes,
+        0,
+        bytes.size,
+        BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    )
+}
+
+private fun downloadRemoteBitmap(urlString: String): Bitmap? {
+    val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 10_000
+        readTimeout = 15_000
+        instanceFollowRedirects = true
+        setRequestProperty("User-Agent", "Mozilla/5.0 (Android Mekan360)")
+    }
+    return try {
+        if (conn.responseCode !in 200..299) return null
+        val bytes = conn.inputStream.use { it.readBytes() }
+        decodeSampledBytes(bytes)
+    } finally {
+        conn.disconnect()
+    }
+}
 
 @Composable
 fun LocalUriImage(
@@ -30,7 +72,7 @@ fun LocalUriImage(
 ) {
     val context = LocalContext.current
     var imageBitmap by remember(uriString) {
-        mutableStateOf(remoteBitmapCache[uriString])
+        mutableStateOf<ImageBitmap?>(remoteBitmapCache.get(uriString)?.asImageBitmap())
     }
 
     LaunchedEffect(uriString) {
@@ -38,9 +80,7 @@ fun LocalUriImage(
         imageBitmap = withContext(Dispatchers.IO) {
             runCatching {
                 val bitmap = if (uriString.startsWith("http://") || uriString.startsWith("https://")) {
-                    URL(uriString).openStream().use { stream ->
-                        BitmapFactory.decodeStream(stream)
-                    }
+                    downloadRemoteBitmap(uriString)
                 } else {
                     val uri = Uri.parse(uriString)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -48,8 +88,8 @@ fun LocalUriImage(
                         ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                             val maxSide = maxOf(info.size.width, info.size.height)
-                            if (maxSide > 1280) {
-                                val scale = 1280f / maxSide
+                            if (maxSide > MAX_DECODE_SIDE) {
+                                val scale = MAX_DECODE_SIDE.toFloat() / maxSide
                                 decoder.setTargetSize(
                                     (info.size.width * scale).toInt().coerceAtLeast(1),
                                     (info.size.height * scale).toInt().coerceAtLeast(1)
@@ -58,15 +98,15 @@ fun LocalUriImage(
                         }
                     } else {
                         context.contentResolver.openInputStream(uri)?.use { stream ->
-                            BitmapFactory.decodeStream(stream)
+                            decodeSampledBytes(stream.readBytes())
                         }
                     }
                 }
-                bitmap?.asImageBitmap()?.also { loaded ->
+                bitmap?.also { decoded ->
                     if (uriString.startsWith("http")) {
-                        remoteBitmapCache[uriString] = loaded
+                        remoteBitmapCache.put(uriString, decoded)
                     }
-                }
+                }?.asImageBitmap()
             }.getOrNull()
         }
     }

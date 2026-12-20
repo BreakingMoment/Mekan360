@@ -24,6 +24,7 @@ data class AppointmentUiState(
     val isLoading: Boolean = false,
     val isSubmitting: Boolean = false,
     val appointments: List<Appointment> = emptyList(),
+    val bookedSlotKeys: Set<String> = emptySet(),
     val profilesById: Map<String, Profile> = emptyMap(),
     val errorMessage: String? = null,
     val successMessage: String? = null
@@ -151,6 +152,21 @@ class AppointmentViewModel(
         }
     }
 
+    fun loadBookedSlotsForListing(listingId: String) {
+        viewModelScope.launch {
+            val localActive = _uiState.value.appointments.filter {
+                it.listingId == listingId &&
+                        (it.status == AppointmentStatus.PENDING || it.status == AppointmentStatus.APPROVED)
+            }
+            val remoteActive = appointmentRepository.getActiveAppointmentsForListing(listingId)
+                .getOrDefault(emptyList())
+            val slotKeys = (localActive + remoteActive)
+                .mapNotNull { extractLocalSlotKey(it.appointmentAt) }
+                .toSet()
+            _uiState.update { it.copy(bookedSlotKeys = slotKeys) }
+        }
+    }
+
     fun clearAppointments() {
         _uiState.value = AppointmentUiState()
     }
@@ -162,6 +178,13 @@ class AppointmentViewModel(
     private fun mapError(error: Throwable): String {
         val raw = error.message.orEmpty()
         return when {
+            raw.contains("zaten aktif bir randevu", ignoreCase = true) ->
+                raw
+
+            raw.contains("duplicate key", ignoreCase = true) ||
+                    raw.contains("23505", ignoreCase = true) ->
+                "Bu tarih ve saat dolu. Lütfen farklı bir saat seçin."
+
             raw.contains("giriş yapmalısınız", ignoreCase = true) ||
                     raw.contains("Oturum açık değil", ignoreCase = true) ->
                 "Bu işlem için hesabınıza giriş yapmalısınız."
@@ -226,6 +249,17 @@ fun formatAppointmentDateTime(isoString: String): Pair<String, String> {
         timeZone = TimeZone.getDefault()
     }
     return dateFormat.format(parsedDate) to timeFormat.format(parsedDate)
+}
+
+/**
+ * ISO-8601 timestamptz metnini yerel saatte "yyyy-MM-dd_HH" slot anahtarına çevirir.
+ */
+fun extractLocalSlotKey(isoString: String): String? {
+    val parsedDate = parseIsoTimestamp(isoString) ?: return null
+    val slotFormat = SimpleDateFormat("yyyy-MM-dd_HH", Locale.US).apply {
+        timeZone = TimeZone.getDefault()
+    }
+    return slotFormat.format(parsedDate)
 }
 
 private fun parseIsoTimestamp(raw: String): Date? {

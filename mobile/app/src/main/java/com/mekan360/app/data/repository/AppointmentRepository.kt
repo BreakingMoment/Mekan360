@@ -9,6 +9,9 @@ import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import java.time.Instant
+import java.time.OffsetDateTime
+import kotlin.math.abs
 
 @Serializable
 private data class AppointmentInsert(
@@ -39,6 +42,20 @@ class AppointmentRepository {
     ): Result<Appointment> = runCatching {
         val buyerId = client.auth.currentUserOrNull()?.id
             ?: error("Randevu oluşturmak için giriş yapmalısınız")
+
+        val requestedInstant = parseIsoInstant(appointmentAt)
+        val existingActive = getActiveAppointmentsForListing(listingId).getOrDefault(emptyList())
+        val hasConflict = existingActive.any { appt ->
+            val existingInstant = parseIsoInstant(appt.appointmentAt)
+            if (requestedInstant != null && existingInstant != null) {
+                abs(requestedInstant.epochSecond - existingInstant.epochSecond) < 60L
+            } else {
+                appt.appointmentAt.trim() == appointmentAt.trim()
+            }
+        }
+        if (hasConflict) {
+            error("Bu tarih ve saat için zaten aktif bir randevu bulunuyor. Lütfen farklı bir saat seçin.")
+        }
 
         val payload = AppointmentInsert(
             listingId = listingId,
@@ -74,6 +91,21 @@ class AppointmentRepository {
             .decodeList<Appointment>()
     }
 
+    // 2b. Belirli bir ilan için aktif (onay bekleyen / onaylı) randevuları getir (çakışma kontrolü)
+    suspend fun getActiveAppointmentsForListing(listingId: String): Result<List<Appointment>> = runCatching {
+        client.from("appointments")
+            .select {
+                filter {
+                    eq("listing_id", listingId)
+                    or {
+                        eq("status", "pending")
+                        eq("status", "approved")
+                    }
+                }
+            }
+            .decodeList<Appointment>()
+    }
+
     // 3. Randevu durumunu güncelle (Alıcı: CANCELLED, Satıcı: APPROVED / REJECTED / CANCELLED)
     suspend fun updateAppointmentStatus(
         appointmentId: String,
@@ -87,5 +119,13 @@ class AppointmentRepository {
                     eq("id", appointmentId)
                 }
             }
+    }
+
+    private fun parseIsoInstant(raw: String): Instant? {
+        val normalized = raw.trim()
+            .replace(" ", "T")
+            .replace(Regex("([+-]\\d{2})$"), "$1:00")
+            .replace(Regex("([+-]\\d{2})(\\d{2})$"), "$1:$2")
+        return runCatching { OffsetDateTime.parse(normalized).toInstant() }.getOrNull()
     }
 }

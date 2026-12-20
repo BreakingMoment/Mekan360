@@ -25,11 +25,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.mekan360.app.model.AppCurrency
 import com.mekan360.app.model.Listing
 import com.mekan360.app.model.UserRole
+import com.mekan360.app.model.formatListingPrice
 import com.mekan360.app.model.sampleListings
 import com.mekan360.app.ui.components.LocalUriImage
 import com.mekan360.app.ui.theme.*
+import kotlinx.coroutines.launch
 
 data class ListingDetailExtras(
     val description: String = "Ferah yaşam alanları, gün boyu doğal ışık alan cephesi ve ulaşım noktalarına yakın konumuyla öne çıkan portföy. Detaylı inceleme için 360° sanal turu başlatabilir veya doğrudan randevu talep edebilirsiniz.",
@@ -51,6 +54,7 @@ fun ListingDetailScreen(
     currentUserId: String? = null,
     isGuest: Boolean = false,
     isFavorite: Boolean = false,
+    currency: AppCurrency = AppCurrency.TRY,
     extras: ListingDetailExtras = ListingDetailExtras(),
     onBackClick: () -> Unit = {},
     onFavoriteToggle: () -> Unit = {},
@@ -66,9 +70,6 @@ fun ListingDetailScreen(
     val isAdmin = userRole == UserRole.ADMIN
     val isOwner = isAdmin && !currentUserId.isNullOrBlank() && listing.sellerId == currentUserId
     val displaySellerName = listing.sellerName.ifBlank { extras.sellerName }
-    val displaySellerPhone = listing.sellerPhone.ifBlank {
-        if (listing.sellerId.isBlank()) extras.sellerPhone else ""
-    }
     val displayDescription = listing.description.ifBlank { extras.description }
     val displayPropertyType = listing.propertyTypeLabel.ifBlank { "Daire" }
     val displayBuildingAge = listing.buildingAge?.let {
@@ -90,6 +91,8 @@ fun ListingDetailScreen(
     var showGuestLoginDialog by remember { mutableStateOf(false) }
     var showFullScreenGallery by remember { mutableStateOf(false) }
     var pendingArchiveStatus by remember { mutableStateOf<String?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     val initialStatus = listing.statusLabel.ifBlank { extras.statusLabel }
     var currentStatus by remember(listing.id, initialStatus) { mutableStateOf(initialStatus) }
     val isArchived = currentStatus == "Satıldı" || currentStatus == "Kiralandı"
@@ -109,10 +112,12 @@ fun ListingDetailScreen(
         .filter { it.isNotBlank() }
         .joinToString(", ")
 
+    val formattedPrice = formatListingPrice(listing.priceValue, listing.type, currency)
+
     val shareListing = {
         val shareText = buildString {
             appendLine(listing.title)
-            appendLine("Fiyat: ${listing.priceText}")
+            appendLine("Fiyat: $formattedPrice")
             if (detailLocationText.isNotBlank()) {
                 appendLine("Konum: $detailLocationText")
             }
@@ -131,6 +136,17 @@ fun ListingDetailScreen(
 
     Scaffold(
         containerColor = SurfaceMuted,
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = BrandInk,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+        },
         bottomBar = {
             Column(
                 modifier = Modifier
@@ -375,7 +391,19 @@ fun ListingDetailScreen(
                                         if (isGuest) {
                                             showGuestLoginDialog = true
                                         } else {
+                                            val wasFav = isFavorite
                                             onFavoriteToggle()
+                                            coroutineScope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                snackbarHostState.showSnackbar(
+                                                    message = if (wasFav) {
+                                                        "İlan favorilerden çıkarıldı."
+                                                    } else {
+                                                        "İlan favorilerinize eklendi ♥"
+                                                    },
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                            }
                                         }
                                     }
                             ) {
@@ -434,7 +462,7 @@ fun ListingDetailScreen(
                         .padding(16.dp)
                 ) {
                     Text(
-                        text = "${pagerState.currentPage + 1} /$totalPageCount",
+                        text = "${pagerState.currentPage + 1} / $totalPageCount",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = Color.White,
@@ -456,7 +484,7 @@ fun ListingDetailScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = listing.priceText,
+                        text = formattedPrice,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.5).sp,
@@ -700,11 +728,7 @@ fun ListingDetailScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = if (displaySellerPhone.isNotBlank()) {
-                                    "İlan sahibi · Ara, WhatsApp veya randevu al"
-                                } else {
-                                    "İlan sahibi · Randevu talep edebilirsiniz"
-                                },
+                                text = "İlan sahibi · Randevu talep edebilirsiniz",
                                 fontSize = 12.sp,
                                 color = TextMuted
                             )
@@ -775,7 +799,7 @@ fun ListingDetailScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${fullPagerState.currentPage + 1} /${listing.photoUris.size}",
+                        text = "${fullPagerState.currentPage + 1} / ${listing.photoUris.size}",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White
@@ -980,15 +1004,8 @@ fun ListingDetailScreen(
         )
     }
 
-    // Kullanıcı: İletişim Seçenekleri (Ara / WhatsApp / Randevu)
+    // Kullanıcı: İletişim & Gizlilik Bilgilendirmesi (Telefon randevu onayında açılır)
     if (showContactInfoDialog) {
-        val cleanDigits = displaySellerPhone.filter { it.isDigit() }
-        val whatsappPhone = when {
-            cleanDigits.startsWith("90") -> cleanDigits
-            cleanDigits.startsWith("0") -> "9$cleanDigits"
-            else -> "90$cleanDigits"
-        }
-
         AlertDialog(
             onDismissRequest = { showContactInfoDialog = false },
             containerColor = BackGroundWhite,
@@ -1001,63 +1018,19 @@ fun ListingDetailScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = if (cleanDigits.isNotBlank()) {
-                            "İlan sahibiyle doğrudan iletişime geçebilir veya randevu talebi oluşturabilirsiniz."
-                        } else {
-                            "İlan sahibi telefon numarası paylaşmamış. Doğrudan randevu talebi oluşturabilirsiniz."
-                        },
+                        text = "Gizlilik ve güvenlik nedeniyle ilan sahibinin telefon numarası doğrudan paylaşılmamaktadır.",
                         fontSize = 14.sp,
                         lineHeight = 20.sp,
+                        color = TextMain
+                    )
+                    Text(
+                        text = "Randevu talebiniz ilan sahibi tarafından onaylandığında iletişim bilgileri \"Randevularım\" ekranında otomatik olarak açılacaktır.",
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
                         color = TextMuted
                     )
-
-                    if (cleanDigits.isNotBlank()) {
-                        OutlinedButton(
-                            onClick = {
-                                showContactInfoDialog = false
-                                val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleanDigits"))
-                                runCatching { context.startActivity(dialIntent) }
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, BorderSubtle),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = TextMain),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp)
-                        ) {
-                            Text(
-                                text = "Telefonla Ara ($displaySellerPhone)",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-
-                        Button(
-                            onClick = {
-                                showContactInfoDialog = false
-                                val msg = "Merhaba, Mekan360'taki \"${listing.title}\" ilanınız için yazıyorum."
-                                val waUri = Uri.parse("https://wa.me/$whatsappPhone?text=${Uri.encode(msg)}")
-                                val waIntent = Intent(Intent.ACTION_VIEW, waUri)
-                                runCatching { context.startActivity(waIntent) }
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF25D366),
-                                contentColor = Color.White
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp)
-                        ) {
-                            Text(
-                                text = "WhatsApp ile Yaz",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
                 }
             },
             confirmButton = {

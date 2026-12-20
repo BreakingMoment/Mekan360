@@ -26,17 +26,25 @@ import com.mekan360.app.data.model.Appointment
 import com.mekan360.app.data.model.AppointmentStatus
 import com.mekan360.app.data.model.MeetingType
 import com.mekan360.app.data.model.Profile
+import com.mekan360.app.model.AppCurrency
 import com.mekan360.app.model.Listing
 import com.mekan360.app.model.UserRole
+import com.mekan360.app.model.formatListingPrice
 import com.mekan360.app.model.sampleListings
 import com.mekan360.app.ui.theme.*
 
-private val StatusApprovedBg = Color(0xFFDCFCE7)
-private val StatusApprovedText = Color(0xFF166534)
-private val StatusPendingBg = Color(0xFFFEF3C7)
-private val StatusPendingText = Color(0xFF92400E)
-private val StatusRejectedBg = Color(0xFFFEE2E2)
-private val StatusRejectedText = Color(0xFF991B1B)
+private val StatusApprovedBg: Color
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF143524) else Color(0xFFDCFCE7)
+private val StatusApprovedText: Color
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF86EFAC) else Color(0xFF166534)
+private val StatusPendingBg: Color
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF3B2A12) else Color(0xFFFEF3C7)
+private val StatusPendingText: Color
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFFFCD34D) else Color(0xFF92400E)
+private val StatusRejectedBg: Color
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF3D191B) else Color(0xFFFEE2E2)
+private val StatusRejectedText: Color
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFFFCA5A5) else Color(0xFF991B1B)
 
 private enum class AppointmentFilter(val label: String) {
     ALL("Tümü"),
@@ -60,6 +68,7 @@ fun AppointmentsScreen(
     appointments: List<Appointment> = emptyList(),
     profilesById: Map<String, Profile> = emptyMap(),
     listingsById: Map<String, Listing> = emptyMap(),
+    currency: AppCurrency = AppCurrency.TRY,
     isLoading: Boolean = false,
     isSubmitting: Boolean = false,
     errorMessage: String? = null,
@@ -304,6 +313,7 @@ fun AppointmentsScreen(
                     AppointmentCard(
                         appointment = appointment,
                         listing = listing,
+                        currency = currency,
                         counterpartyProfile = counterpartyProfile,
                         isAdmin = isAdmin,
                         isSubmitting = isSubmitting,
@@ -399,6 +409,7 @@ fun AppointmentsScreen(
 private fun AppointmentCard(
     appointment: Appointment,
     listing: Listing?,
+    currency: AppCurrency,
     counterpartyProfile: Profile?,
     isAdmin: Boolean,
     isSubmitting: Boolean,
@@ -478,8 +489,9 @@ private fun AppointmentCard(
                     val location = listOf(listing.district, listing.city)
                         .filter { it.isNotBlank() }
                         .joinToString(", ")
+                    val formattedPrice = formatListingPrice(listing.priceValue, listing.type, currency)
                     Text(
-                        text = "${listing.priceText}  ·  $location",
+                        text = "$formattedPrice  ·  $location",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         color = BrandTerracotta

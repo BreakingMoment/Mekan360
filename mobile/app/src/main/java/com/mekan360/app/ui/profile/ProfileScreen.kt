@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -15,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,8 +36,14 @@ fun ProfileScreen(
     pendingAppointmentCount: Int = 0,
     isDarkTheme: Boolean = false,
     onDarkThemeChange: (Boolean) -> Unit = {},
+    notificationsEnabled: Boolean = true,
+    onNotificationsChange: (Boolean) -> Unit = {},
     selectedCurrency: AppCurrency = AppCurrency.TRY,
     onCurrencyChange: (AppCurrency) -> Unit = {},
+    isUpdatingProfile: Boolean = false,
+    profileError: String? = null,
+    onUpdateProfile: (fullName: String, phone: String, onSuccess: () -> Unit) -> Unit = { _, _, _ -> },
+    onClearProfileError: () -> Unit = {},
     onHomeClick: () -> Unit = {},
     onAddListingClick: () -> Unit = {},
     onMyActiveListingsClick: () -> Unit = {},
@@ -53,8 +61,8 @@ fun ProfileScreen(
         else -> "Misafir"
     }
     val avatarLetter = displayName.firstOrNull()?.uppercase() ?: "M"
+    var showEditProfileDialog by remember { mutableStateOf(false) }
 
-    var notificationsEnabled by remember { mutableStateOf(true) }
     Scaffold(
         containerColor = SurfaceMuted,
         topBar = {
@@ -231,7 +239,7 @@ fun ProfileScreen(
                             )
                         }
                         Spacer(modifier = Modifier.width(14.dp))
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = displayName,
                                 fontSize = 17.sp,
@@ -243,6 +251,23 @@ fun ProfileScreen(
                                 text = email,
                                 fontSize = 13.sp,
                                 color = TextMuted
+                            )
+                        }
+                        Surface(
+                            onClick = {
+                                onClearProfileError()
+                                showEditProfileDialog = true
+                            },
+                            color = SurfaceMuted,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, BorderSubtle)
+                        ) {
+                            Text(
+                                text = "Düzenle",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = BrandInk,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
                     }
@@ -342,7 +367,7 @@ fun ProfileScreen(
                         title = "Bildirimler",
                         subtitle = "Yeni ilan ve randevu uyarıları",
                         checked = notificationsEnabled,
-                        onCheckedChange = { notificationsEnabled = it }
+                        onCheckedChange = onNotificationsChange
                     )
                     ProfileDivider()
                     Row(
@@ -396,6 +421,113 @@ fun ProfileScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
         }
+    }
+
+    if (showEditProfileDialog && !isGuest) {
+        var editName by remember(fullName) { mutableStateOf(fullName) }
+        var editPhone by remember(phone) { mutableStateOf(phone) }
+        var localError by remember { mutableStateOf<String?>(null) }
+        val displayedError = localError ?: profileError
+
+        AlertDialog(
+            onDismissRequest = {
+                if (!isUpdatingProfile) {
+                    onClearProfileError()
+                    showEditProfileDialog = false
+                }
+            },
+            containerColor = BackGroundWhite,
+            title = {
+                Text(
+                    text = "Profili Düzenle",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextMain
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = editName,
+                        onValueChange = {
+                            editName = it
+                            localError = null
+                            onClearProfileError()
+                        },
+                        enabled = !isUpdatingProfile,
+                        label = { Text("Ad Soyad") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editPhone,
+                        onValueChange = {
+                            if (it.length <= 15) {
+                                editPhone = it
+                                localError = null
+                                onClearProfileError()
+                            }
+                        },
+                        enabled = !isUpdatingProfile,
+                        label = { Text("Telefon") },
+                        placeholder = { Text("05XX XXX XX XX", color = TextMuted) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (displayedError != null) {
+                        Text(
+                            text = displayedError,
+                            fontSize = 12.sp,
+                            color = DangerRed
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isUpdatingProfile,
+                    onClick = {
+                        val trimmedName = editName.trim()
+                        val trimmedPhone = editPhone.trim()
+                        val digits = trimmedPhone.filter { it.isDigit() }
+                        when {
+                            trimmedName.length < 3 -> {
+                                localError = "Ad soyad en az 3 karakter olmalıdır."
+                            }
+                            trimmedPhone.isNotBlank() && digits.length < 10 -> {
+                                localError = "Geçerli bir telefon numarası girin."
+                            }
+                            else -> {
+                                localError = null
+                                onUpdateProfile(trimmedName, trimmedPhone) {
+                                    showEditProfileDialog = false
+                                }
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BrandInk,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text(if (isUpdatingProfile) "Kaydediliyor..." else "Kaydet")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isUpdatingProfile,
+                    onClick = {
+                        onClearProfileError()
+                        showEditProfileDialog = false
+                    }
+                ) {
+                    Text("İptal", color = TextMuted)
+                }
+            }
+        )
     }
 }
 

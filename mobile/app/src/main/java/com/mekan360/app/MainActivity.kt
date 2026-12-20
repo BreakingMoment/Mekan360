@@ -1,8 +1,10 @@
 package com.mekan360.app
 
 import android.content.Context
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -21,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +32,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,7 +56,11 @@ import com.mekan360.app.ui.home.HomeViewModel
 import com.mekan360.app.ui.profile.ArchivedListingsScreen
 import com.mekan360.app.ui.profile.MyActiveListingsScreen
 import com.mekan360.app.ui.profile.ProfileScreen
+import com.mekan360.app.ui.theme.BackGroundWhite
+import com.mekan360.app.ui.theme.BrandInk
 import com.mekan360.app.ui.theme.Mekan360Theme
+import com.mekan360.app.ui.theme.TextMain
+import com.mekan360.app.ui.theme.TextMuted
 import com.mekan360.app.model.AppCurrency
 import com.mekan360.app.ui.tour.VirtualTourScreen
 
@@ -79,10 +89,25 @@ class MainActivity : ComponentActivity() {
             var isDarkTheme by remember {
                 mutableStateOf(settingsPrefs.getBoolean("is_dark_theme", false))
             }
+            var notificationsEnabled by remember {
+                mutableStateOf(settingsPrefs.getBoolean("notifications_enabled", true))
+            }
             var selectedCurrency by remember {
                 val savedName = settingsPrefs.getString("currency", AppCurrency.TRY.name)
                 mutableStateOf(
                     AppCurrency.entries.firstOrNull { it.name == savedName } ?: AppCurrency.TRY
+                )
+            }
+
+            SideEffect {
+                val barStyle = if (isDarkTheme) {
+                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                }
+                enableEdgeToEdge(
+                    statusBarStyle = barStyle,
+                    navigationBarStyle = barStyle
                 )
             }
 
@@ -180,12 +205,18 @@ class MainActivity : ComponentActivity() {
                             editingListing != null -> {
                                 val target = editingListing!!
                                 BackHandler(enabled = !homeUiState.isLoading) {
+                                    homeViewModel.clearError()
                                     editingListing = null
                                 }
                                 AddListingScreen(
                                     initialListing = target,
                                     isSubmitting = homeUiState.isLoading,
-                                    onBackClick = { editingListing = null },
+                                    serverError = homeUiState.errorMessage,
+                                    onClearError = { homeViewModel.clearError() },
+                                    onBackClick = {
+                                        homeViewModel.clearError()
+                                        editingListing = null
+                                    },
                                     onPublishListing = { updated ->
                                         homeViewModel.updateListing(
                                             context = this@MainActivity,
@@ -199,12 +230,17 @@ class MainActivity : ComponentActivity() {
 
                             appointmentTargetListing != null -> {
                                 val target = appointmentTargetListing!!
+                                LaunchedEffect(target.id) {
+                                    appointmentViewModel.loadBookedSlotsForListing(target.id)
+                                }
                                 BackHandler(enabled = !appointmentUiState.isSubmitting) {
                                     appointmentViewModel.clearMessages()
                                     appointmentTargetListing = null
                                 }
                                 CreateAppointmentScreen(
                                     listing = target,
+                                    currency = selectedCurrency,
+                                    bookedSlotKeys = appointmentUiState.bookedSlotKeys,
                                     isSubmitting = appointmentUiState.isSubmitting,
                                     serverError = appointmentUiState.errorMessage,
                                     onBackClick = {
@@ -238,6 +274,7 @@ class MainActivity : ComponentActivity() {
                                     currentUserId = currentUserId,
                                     isGuest = uiState.isGuest,
                                     isFavorite = current.id in homeUiState.favoriteIds,
+                                    currency = selectedCurrency,
                                     onBackClick = { selectedListing = null },
                                     onFavoriteToggle = { homeViewModel.toggleFavorite(current.id) },
                                     onStart360TourClick = { tourListing = current },
@@ -285,6 +322,7 @@ class MainActivity : ComponentActivity() {
                                     appointments = appointmentUiState.appointments,
                                     profilesById = appointmentUiState.profilesById,
                                     listingsById = allListingsById,
+                                    currency = selectedCurrency,
                                     isLoading = appointmentUiState.isLoading,
                                     isSubmitting = appointmentUiState.isSubmitting,
                                     errorMessage = appointmentUiState.errorMessage,
@@ -307,11 +345,17 @@ class MainActivity : ComponentActivity() {
 
                             activeMainScreen == "add_listing" -> {
                                 BackHandler(enabled = !homeUiState.isLoading) {
+                                    homeViewModel.clearError()
                                     activeMainScreen = "home"
                                 }
                                 AddListingScreen(
                                     isSubmitting = homeUiState.isLoading,
-                                    onBackClick = { activeMainScreen = "home" },
+                                    serverError = homeUiState.errorMessage,
+                                    onClearError = { homeViewModel.clearError() },
+                                    onBackClick = {
+                                        homeViewModel.clearError()
+                                        activeMainScreen = "home"
+                                    },
                                     onPublishListing = { newListing ->
                                         homeViewModel.publishListing(
                                             context = this@MainActivity,
@@ -326,6 +370,7 @@ class MainActivity : ComponentActivity() {
                                 BackHandler { activeMainScreen = "profile" }
                                 MyActiveListingsScreen(
                                     listings = myActiveListings,
+                                    currency = selectedCurrency,
                                     onBackClick = { activeMainScreen = "profile" },
                                     onAddListingClick = { activeMainScreen = "add_listing" },
                                     onListingClick = { clicked -> selectedListing = clicked }
@@ -336,6 +381,7 @@ class MainActivity : ComponentActivity() {
                                 BackHandler { activeMainScreen = "profile" }
                                 ArchivedListingsScreen(
                                     archivedListings = homeUiState.archivedListings,
+                                    currency = selectedCurrency,
                                     onBackClick = { activeMainScreen = "profile" },
                                     onListingClick = { clicked -> selectedListing = clicked }
                                 )
@@ -356,11 +402,29 @@ class MainActivity : ComponentActivity() {
                                         isDarkTheme = enabled
                                         settingsPrefs.edit().putBoolean("is_dark_theme", enabled).apply()
                                     },
+                                    notificationsEnabled = notificationsEnabled,
+                                    onNotificationsChange = { enabled ->
+                                        notificationsEnabled = enabled
+                                        settingsPrefs.edit().putBoolean("notifications_enabled", enabled).apply()
+                                    },
                                     selectedCurrency = selectedCurrency,
                                     onCurrencyChange = { currency ->
                                         selectedCurrency = currency
                                         settingsPrefs.edit().putString("currency", currency.name).apply()
                                     },
+                                    isUpdatingProfile = uiState.isLoading,
+                                    profileError = uiState.errorMessage,
+                                    onUpdateProfile = { newName, newPhone, onDone ->
+                                        authViewModel.updateProfile(
+                                            fullName = newName,
+                                            phone = newPhone,
+                                            onSuccess = {
+                                                homeViewModel.loadListings()
+                                                onDone()
+                                            }
+                                        )
+                                    },
+                                    onClearProfileError = { authViewModel.clearMessages() },
                                     onHomeClick = { activeMainScreen = "home" },
                                     onAddListingClick = { activeMainScreen = "add_listing" },
                                     onMyActiveListingsClick = { activeMainScreen = "my_active_listings" },
@@ -393,6 +457,7 @@ class MainActivity : ComponentActivity() {
                                     userRole = uiRole,
                                     listings = homeUiState.listings,
                                     favoriteIds = homeUiState.favoriteIds,
+                                    isGuest = uiState.isGuest,
                                     pendingAppointmentCount = appointmentUiState.appointments.count { it.status == AppointmentStatus.PENDING },
                                     isLoading = homeUiState.isLoading,
                                     errorMessage = homeUiState.errorMessage,
@@ -407,6 +472,11 @@ class MainActivity : ComponentActivity() {
                                     onFavoriteToggle = { listingId ->
                                         homeViewModel.toggleFavorite(listingId)
                                     },
+                                    onRequireLoginClick = {
+                                        activeMainScreen = "home"
+                                        showRegisterScreen = false
+                                        authViewModel.signOut()
+                                    },
                                     onListingClick = { clicked -> selectedListing = clicked },
                                     onAddListingClick = { activeMainScreen = "add_listing" },
                                     onProfileClick = { activeMainScreen = "profile" }
@@ -414,7 +484,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        if (unseenAppointment != null) {
+                        if (notificationsEnabled && unseenAppointment != null) {
                             val isApproved = unseenAppointment.status == AppointmentStatus.APPROVED
                             val listingTitle = allListingsById[unseenAppointment.listingId]?.title
                                 ?: "Seçtiğiniz ilan"
@@ -431,13 +501,16 @@ class MainActivity : ComponentActivity() {
 
                             AlertDialog(
                                 onDismissRequest = { markAsSeen() },
+                                containerColor = BackGroundWhite,
                                 title = {
                                     Text(
                                         text = if (isApproved) {
                                             "Randevunuz Onaylandı"
                                         } else {
                                             "Randevu Talebiniz Reddedildi"
-                                        }
+                                        },
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TextMain
                                     )
                                 },
                                 text = {
@@ -447,7 +520,8 @@ class MainActivity : ComponentActivity() {
                                         } else {
                                             "\"$listingTitle\" için yaptığınız randevu talebi Satıcı tarafından reddedildi. Dilerseniz yeni bir tarih için talep oluşturabilirsiniz."
                                         },
-                                        fontSize = 14.sp
+                                        fontSize = 14.sp,
+                                        color = TextMuted
                                     )
                                 },
                                 confirmButton = {
@@ -461,14 +535,18 @@ class MainActivity : ComponentActivity() {
                                             appointmentViewModel.clearMessages()
                                             appointmentViewModel.loadAppointments()
                                             activeMainScreen = "appointments"
-                                        }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = BrandInk,
+                                            contentColor = Color.White
+                                        )
                                     ) {
                                         Text("Randevulara Git")
                                     }
                                 },
                                 dismissButton = {
                                     TextButton(onClick = { markAsSeen() }) {
-                                        Text("Tamam")
+                                        Text("Tamam", color = TextMuted)
                                     }
                                 }
                             )
@@ -566,12 +644,20 @@ private fun ForgotPasswordDialog(
 
     AlertDialog(
         onDismissRequest = { if (!isLoading) onDismiss() },
-        title = { Text("Şifre Sıfırlama") },
+        containerColor = BackGroundWhite,
+        title = {
+            Text(
+                text = "Şifre Sıfırlama",
+                fontWeight = FontWeight.SemiBold,
+                color = TextMain
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "Kayıtlı e-posta adresinizi girin, şifre sıfırlama bağlantısı gönderelim.",
-                    fontSize = 13.sp
+                    fontSize = 13.sp,
+                    color = TextMuted
                 )
                 OutlinedTextField(
                     value = email,
@@ -605,14 +691,18 @@ private fun ForgotPasswordDialog(
                         localError = null
                         onSendResetLink(email.trim())
                     }
-                }
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = BrandInk,
+                    contentColor = Color.White
+                )
             ) {
                 Text(if (isLoading) "Gönderiliyor..." else "Gönder")
             }
         },
         dismissButton = {
             TextButton(enabled = !isLoading, onClick = onDismiss) {
-                Text("İptal")
+                Text("İptal", color = TextMuted)
             }
         }
     )

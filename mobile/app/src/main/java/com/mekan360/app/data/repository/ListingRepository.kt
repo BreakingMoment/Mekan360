@@ -259,9 +259,9 @@ class ListingRepository(
                     }
                     url?.let { TourRoom(item.name, it) }
                 }
-                encodeTourRooms(resolvedRooms) ?: "pending-360-tour"
+                encodeTourRooms(resolvedRooms)
             }
-            else -> updatedListing.tour360Url ?: "pending-360-tour"
+            else -> null
         }
 
         val keptTourUrlSet = parseTourRooms(finalTourUrl, fallbackToDemo = false)
@@ -287,6 +287,7 @@ class ListingRepository(
                 set("city", updatedListing.city)
                 set("district", updatedListing.district)
                 set("neighborhood", updatedListing.neighborhood)
+                set("address", updatedListing.address)
                 set("tour_360_url", finalTourUrl)
             }) {
                 filter { eq("id", listingId) }
@@ -322,13 +323,25 @@ class ListingRepository(
         updated
     }
 
-    // 7. İlanı sil (CASCADE sayesinde fotoğraflar/favoriler/randevular da temizlenir)
+    // 7. İlanı sil (CASCADE ile DB kayıtları + Storage'daki fotoğraf ve 360° dosyalar temizlenir)
     suspend fun deleteListing(listingId: String): Result<Unit> = runCatching {
+        val imageUrls = getListingImages(listingId).getOrDefault(emptyList()).map { it.imageUrl }
+        val tourUrls = getListingById(listingId).getOrNull()
+            ?.let { parseTourRooms(it.tour360Url, fallbackToDemo = false).map { r -> r.imageUrl } }
+            .orEmpty()
+
         client.from("listings")
             .delete {
                 filter {
                     eq("id", listingId)
                 }
+            }
+
+        (imageUrls + tourUrls)
+            .distinct()
+            .filter { it.contains("/object/public/listing-images/") }
+            .forEach { url ->
+                runCatching { storageRepository.deleteListingImage(url) }
             }
     }
 }

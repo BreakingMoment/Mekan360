@@ -178,7 +178,8 @@ class HomeViewModel(
                 city = uiListing.city,
                 district = uiListing.district,
                 neighborhood = uiListing.neighborhood.takeIf { it.isNotBlank() },
-                tour360Url = if (uiListing.has360Tour) "pending-360-tour" else null
+                address = uiListing.address.takeIf { it.isNotBlank() },
+                tour360Url = null
             )
 
             listingRepository.createListing(dbListing, imageBytesList, tourRoomUploads)
@@ -304,7 +305,8 @@ class HomeViewModel(
                 city = uiListing.city,
                 district = uiListing.district,
                 neighborhood = uiListing.neighborhood.takeIf { it.isNotBlank() },
-                tour360Url = if (uiListing.has360Tour) "pending-360-tour" else null
+                address = uiListing.address.takeIf { it.isNotBlank() },
+                tour360Url = null
             )
 
             listingRepository.updateListing(
@@ -355,6 +357,10 @@ class HomeViewModel(
         }
     }
 
+    fun clearError() {
+        _uiState.update { it.copy(errorMessage = null) }
+    }
+
     fun deleteListing(listingId: String, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
             listingRepository.deleteListing(listingId)
@@ -389,7 +395,7 @@ class HomeViewModel(
             rooms = roomCount ?: "-",
             areaSqm = areaSqm ?: 0,
             floor = floor ?: "-",
-            has360Tour = !tour360Url.isNullOrBlank(),
+            has360Tour = parseTourRooms(tour360Url, fallbackToDemo = false).isNotEmpty(),
             tour360Url = tour360Url,
             coverTintHex = tints[index % tints.size],
             photoUris = photoUrls,

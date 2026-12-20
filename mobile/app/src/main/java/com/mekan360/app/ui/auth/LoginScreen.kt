@@ -233,16 +233,14 @@ fun LoginScreen(
                     fontWeight = FontWeight.Medium,
                     color = TextMain
                 )
-                if (!isAdmin) {
-                    Text(
-                        text = "Şifremi Unuttum",
-                        fontSize = 13.sp,
-                        color = TextMuted,
-                        modifier = Modifier.clickable(enabled = !isLoading) {
-                            onForgotPasswordClick()
-                        }
-                    )
-                }
+                Text(
+                    text = "Şifremi Unuttum",
+                    fontSize = 13.sp,
+                    color = TextMuted,
+                    modifier = Modifier.clickable(enabled = !isLoading) {
+                        onForgotPasswordClick()
+                    }
+                )
             }
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedTextField(
