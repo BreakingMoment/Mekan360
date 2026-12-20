@@ -519,6 +519,7 @@ private fun MiniCompassBadge(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
+            val needleColor = BrandTerracotta
             Canvas(modifier = Modifier.size(18.dp)) {
                 val r = size.minDimension / 2f
                 val center = Offset(r, r)
@@ -532,7 +533,7 @@ private fun MiniCompassBadge(
                     y = center.y + (r - 2.5f) * sin(rad).toFloat()
                 )
                 drawLine(
-                    color = BrandTerracotta,
+                    color = needleColor,
                     start = center,
                     end = tip,
                     strokeWidth = 2.6f,
