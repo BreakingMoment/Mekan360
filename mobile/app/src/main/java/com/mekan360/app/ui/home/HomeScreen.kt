@@ -26,6 +26,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mekan360.app.model.Listing
+import com.mekan360.app.model.AppCurrency
+import com.mekan360.app.model.formatListingPrice
 import com.mekan360.app.model.ListingType
 import com.mekan360.app.model.UserRole
 import com.mekan360.app.model.sampleListings
@@ -58,6 +60,7 @@ fun HomeScreen(
     pendingAppointmentCount: Int = 0,
     isLoading: Boolean = false,
     errorMessage: String? = null,
+    currency: AppCurrency = AppCurrency.TRY,
     onRefresh: () -> Unit = {},
     onFavoriteToggle: ((String) -> Unit)? = null,
     onListingClick: (Listing) -> Unit = {},
@@ -522,6 +525,7 @@ fun HomeScreen(
                             val isFav = listing.id in effectiveFavoriteIds
                             ListingCard(
                                 listing = listing,
+                                currency = currency,
                                 isFavorite = isFav,
                                 onFavoriteToggle = {
                                     if (onFavoriteToggle != null) {
@@ -844,6 +848,7 @@ private fun FilterChoiceChip(
 @Composable
 private fun ListingCard(
     listing: Listing,
+    currency: AppCurrency,
     isFavorite: Boolean,
     onFavoriteToggle: () -> Unit,
     onClick: () -> Unit
@@ -933,7 +938,7 @@ private fun ListingCard(
 
             Column(modifier = Modifier.padding(14.dp)) {
                 Text(
-                    text = listing.priceText,
+                    text = formatListingPrice(listing.priceValue, listing.type, currency),
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
                     color = TextMain

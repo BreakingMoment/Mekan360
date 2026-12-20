@@ -51,6 +51,7 @@ import com.mekan360.app.ui.profile.ArchivedListingsScreen
 import com.mekan360.app.ui.profile.MyActiveListingsScreen
 import com.mekan360.app.ui.profile.ProfileScreen
 import com.mekan360.app.ui.theme.Mekan360Theme
+import com.mekan360.app.model.AppCurrency
 import com.mekan360.app.ui.tour.VirtualTourScreen
 
 private const val UI_DEMO_MODE = false // Gerçek Supabase akışına dönmek için false yap
@@ -72,7 +73,20 @@ class MainActivity : ComponentActivity() {
         val appointmentViewModel = ViewModelProvider(this)[AppointmentViewModel::class.java]
 
         setContent {
-            Mekan360Theme {
+            val settingsPrefs = remember {
+                getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            }
+            var isDarkTheme by remember {
+                mutableStateOf(settingsPrefs.getBoolean("is_dark_theme", false))
+            }
+            var selectedCurrency by remember {
+                val savedName = settingsPrefs.getString("currency", AppCurrency.TRY.name)
+                mutableStateOf(
+                    AppCurrency.entries.firstOrNull { it.name == savedName } ?: AppCurrency.TRY
+                )
+            }
+
+            Mekan360Theme(darkTheme = isDarkTheme) {
                 val uiState by authViewModel.uiState.collectAsState()
                 val homeUiState by homeViewModel.uiState.collectAsState()
                 val appointmentUiState by appointmentViewModel.uiState.collectAsState()
@@ -337,6 +351,16 @@ class MainActivity : ComponentActivity() {
                                     totalListingCount = myActiveListings.size,
                                     archivedListingCount = homeUiState.archivedListings.size,
                                     pendingAppointmentCount = appointmentUiState.appointments.count { it.status == AppointmentStatus.PENDING },
+                                    isDarkTheme = isDarkTheme,
+                                    onDarkThemeChange = { enabled ->
+                                        isDarkTheme = enabled
+                                        settingsPrefs.edit().putBoolean("is_dark_theme", enabled).apply()
+                                    },
+                                    selectedCurrency = selectedCurrency,
+                                    onCurrencyChange = { currency ->
+                                        selectedCurrency = currency
+                                        settingsPrefs.edit().putString("currency", currency.name).apply()
+                                    },
                                     onHomeClick = { activeMainScreen = "home" },
                                     onAddListingClick = { activeMainScreen = "add_listing" },
                                     onMyActiveListingsClick = { activeMainScreen = "my_active_listings" },
@@ -372,6 +396,7 @@ class MainActivity : ComponentActivity() {
                                     pendingAppointmentCount = appointmentUiState.appointments.count { it.status == AppointmentStatus.PENDING },
                                     isLoading = homeUiState.isLoading,
                                     errorMessage = homeUiState.errorMessage,
+                                    currency = selectedCurrency,
                                     onRefresh = {
                                         homeViewModel.loadListings()
                                         homeViewModel.loadFavorites()

@@ -19,7 +19,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mekan360.app.model.UserRole
+import com.mekan360.app.model.AppCurrency
 import com.mekan360.app.ui.theme.*
+
 
 @Composable
 fun ProfileScreen(
@@ -30,6 +32,10 @@ fun ProfileScreen(
     totalListingCount: Int = 0,
     archivedListingCount: Int = 0,
     pendingAppointmentCount: Int = 0,
+    isDarkTheme: Boolean = false,
+    onDarkThemeChange: (Boolean) -> Unit = {},
+    selectedCurrency: AppCurrency = AppCurrency.TRY,
+    onCurrencyChange: (AppCurrency) -> Unit = {},
     onHomeClick: () -> Unit = {},
     onAddListingClick: () -> Unit = {},
     onMyActiveListingsClick: () -> Unit = {},
@@ -37,7 +43,7 @@ fun ProfileScreen(
     onAppointmentsClick: () -> Unit = {},
     onLoginClick: () -> Unit = {},
     onRegisterClick: () -> Unit = {},
-    onLogoutClick: () -> Unit = {}
+    onLogoutClick: () -> Unit = {},
 ) {
     val isGuest = email.isBlank()
     val isAdmin = !isGuest && userRole == UserRole.ADMIN
@@ -48,6 +54,7 @@ fun ProfileScreen(
     }
     val avatarLetter = displayName.firstOrNull()?.uppercase() ?: "M"
 
+    var notificationsEnabled by remember { mutableStateOf(true) }
     Scaffold(
         containerColor = SurfaceMuted,
         topBar = {
@@ -72,7 +79,7 @@ fun ProfileScreen(
                     )
                     if (isAdmin) {
                         Surface(
-                            color = BrandTerracotta.copy(alpha = 0.12f),
+                            color = BrandTerracotta.copy(alpha = 0.14f),
                             shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
@@ -243,13 +250,7 @@ fun ProfileScreen(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                Text(
-                    text = "Hesap bilgileri",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = TextMuted,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
-                )
+                SectionHeader("Hesap bilgileri")
                 Surface(
                     color = BackGroundWhite,
                     shape = RoundedCornerShape(12.dp),
@@ -280,13 +281,7 @@ fun ProfileScreen(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                Text(
-                    text = "İşlemler",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = TextMuted,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
-                )
+                SectionHeader("İşlemler")
                 Surface(
                     color = BackGroundWhite,
                     shape = RoundedCornerShape(12.dp),
@@ -323,14 +318,69 @@ fun ProfileScreen(
                         )
                     }
                 }
+            }
 
-                Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-                // Çıkış yap
+            // Ayarlar (herkes için görünür)
+            SectionHeader("Ayarlar")
+            Surface(
+                color = BackGroundWhite,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, BorderSubtle),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column {
+                    ProfileSwitchRow(
+                        title = "Karanlık tema",
+                        subtitle = "Uygulama görünümünü koyu yap",
+                        checked = isDarkTheme,
+                        onCheckedChange = onDarkThemeChange
+                    )
+                    ProfileDivider()
+                    ProfileSwitchRow(
+                        title = "Bildirimler",
+                        subtitle = "Yeni ilan ve randevu uyarıları",
+                        checked = notificationsEnabled,
+                        onCheckedChange = { notificationsEnabled = it }
+                    )
+                    ProfileDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val list = AppCurrency.entries
+                                val next = list[(list.indexOf(selectedCurrency) + 1) % list.size]
+                                onCurrencyChange(next)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 15.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Para birimi",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = TextMain
+                        )
+                        Text(
+                            text = selectedCurrency.label,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BrandTerracotta
+                        )
+                    }
+                    ProfileDivider()
+                    ProfileInfoRow(label = "Uygulama sürümü", value = "v1.0")
+                }
+            }
+
+            if (!isGuest) {
+                Spacer(modifier = Modifier.height(22.dp))
                 OutlinedButton(
                     onClick = onLogoutClick,
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.4f)),
+                    border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.45f)),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = DangerRed),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -347,6 +397,17 @@ fun ProfileScreen(
             Spacer(modifier = Modifier.height(20.dp))
         }
     }
+}
+
+@Composable
+private fun SectionHeader(title: String) {
+    Text(
+        text = title,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Medium,
+        color = TextMuted,
+        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+    )
 }
 
 @Composable
@@ -420,6 +481,46 @@ private fun ProfileActionRow(
 }
 
 @Composable
+private fun ProfileSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = TextMain
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                fontSize = 12.sp,
+                color = TextMuted
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = BrandTerracotta
+            )
+        )
+    }
+}
+
+@Composable
 private fun ProfileDivider() {
     Box(
         modifier = Modifier
@@ -459,12 +560,11 @@ private fun ProfileNavItem(
     }
 }
 
-@Preview(name = "Profil - Kullanıcı", showBackground = true, showSystemUi = true)
+@Preview(name = "Profil - Açık Tema", showBackground = true, showSystemUi = true)
 @Composable
 fun UserProfilePreview() {
-    Mekan360Theme {
+    Mekan360Theme(darkTheme = false) {
         ProfileScreen(
-            userRole = UserRole.USER,
             fullName = "Alper Demir",
             email = "alper@eposta.com",
             phone = "0532 000 00 00",
@@ -473,24 +573,17 @@ fun UserProfilePreview() {
     }
 }
 
-@Preview(name = "Profil - Satıcı", showBackground = true, showSystemUi = true)
+@Preview(name = "Profil - Satıcı (Karanlık Tema)", showBackground = true, showSystemUi = true)
 @Composable
-fun AdminProfilePreview() {
-    Mekan360Theme {
+fun AdminDarkProfilePreview() {
+    Mekan360Theme(darkTheme = true) {
         ProfileScreen(
             userRole = UserRole.ADMIN,
             fullName = "Satıcı Hesabı",
             email = "yonetici@mekan360.com",
             totalListingCount = 5,
-            pendingAppointmentCount = 2
+            pendingAppointmentCount = 2,
+            isDarkTheme = true
         )
-    }
-}
-
-@Preview(name = "Profil - Misafir", showBackground = true, showSystemUi = true)
-@Composable
-fun GuestProfilePreview() {
-    Mekan360Theme {
-        ProfileScreen()
     }
 }
