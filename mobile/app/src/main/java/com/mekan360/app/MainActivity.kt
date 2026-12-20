@@ -16,13 +16,17 @@ import com.mekan360.app.ui.auth.RegisterScreen
 import com.mekan360.app.ui.home.HomeScreen
 import com.mekan360.app.ui.profile.ProfileScreen
 import com.mekan360.app.ui.theme.Mekan360Theme
+import com.mekan360.app.model.AppCurrency
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            Mekan360Theme {
+            var isDarkTheme by remember { mutableStateOf(false) }
+            var selectedCurrency by remember { mutableStateOf(AppCurrency.TRY) }
+
+            Mekan360Theme(darkTheme = isDarkTheme) {
                 var currentScreen by remember { mutableStateOf("login") }
                 var currentRole by remember { mutableStateOf(UserRole.USER) }
                 var currentEmail by remember { mutableStateOf("") }
@@ -56,6 +60,7 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                     "home" -> HomeScreen(
+                        currency = selectedCurrency,
                         userRole = currentRole,
                         listings = listings,
                         onAddListingClick = { currentScreen = "add_listing" },
@@ -69,23 +74,27 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                     "profile" -> ProfileScreen(
+                        selectedCurrency = selectedCurrency,
+                        onCurrencyChange = {
+                            selectedCurrency = it },
                         userRole = currentRole,
                         fullName = currentFullName,
                         email = currentEmail,
                         phone = currentPhone,
                         totalListingCount = listings.size,
+                        isDarkTheme = isDarkTheme,
+                        onDarkThemeChange = { isDarkTheme = it },
                         onHomeClick = { currentScreen = "home" },
                         onAddListingClick = { currentScreen = "add_listing" },
                         onLoginClick = { currentScreen = "login" },
                         onRegisterClick = { currentScreen = "register" },
-                        onLogoutClick = {
-                            currentEmail = ""
-                            currentFullName = ""
-                            currentPhone = ""
-                            currentRole = UserRole.USER
-                            currentScreen = "login"
-                        }
-                    )
+                    ) {
+                        currentEmail = ""
+                        currentFullName = ""
+                        currentPhone = ""
+                        currentRole = UserRole.USER
+                        currentScreen = "login"
+                    }
                 }
             }
         }

@@ -22,6 +22,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mekan360.app.model.Listing
+import com.mekan360.app.model.AppCurrency
+import com.mekan360.app.model.formatListingPrice
 import com.mekan360.app.model.ListingType
 import com.mekan360.app.model.UserRole
 import com.mekan360.app.model.sampleListings
@@ -38,6 +40,8 @@ private enum class HomeFilter(val label: String) {
 fun HomeScreen(
     userRole: UserRole = UserRole.USER,
     listings: List<Listing> = sampleListings,
+    currency: AppCurrency =
+        AppCurrency.TRY,
     onListingClick: (Listing) -> Unit = {},
     onAddListingClick: () -> Unit = {},
     onProfileClick: () -> Unit = {}
@@ -352,6 +356,7 @@ fun HomeScreen(
                     val isFav = listing.id in favoriteIds
                     ListingCard(
                         listing = listing,
+                        currency = currency,
                         isFavorite = isFav,
                         onFavoriteToggle = {
                             favoriteIds = if (isFav) {
@@ -371,6 +376,7 @@ fun HomeScreen(
 @Composable
 private fun ListingCard(
     listing: Listing,
+    currency: AppCurrency,
     isFavorite: Boolean,
     onFavoriteToggle: () -> Unit,
     onClick: () -> Unit
@@ -451,7 +457,7 @@ private fun ListingCard(
 
             Column(modifier = Modifier.padding(14.dp)) {
                 Text(
-                    text = listing.priceText,
+                    text = formatListingPrice(listing.priceValue, listing.type, currency),
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
                     color = TextMain

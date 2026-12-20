@@ -95,3 +95,28 @@ val sampleListings = listOf(
         coverTintHex = 0xFFE0E2E8
     )
 )
+enum class AppCurrency(val label: String, val symbol: String, val tlPerUnit: Double) {
+    TRY("TL (₺)", "TL", 1.0),
+    USD("USD ($)", "$", 35.0),
+    EUR("EUR (€)", "€", 38.0)
+}
+
+fun formatListingPrice(
+    priceTl: Long,
+    type: ListingType,
+    currency: AppCurrency
+): String {
+    val converted = (priceTl / currency.tlPerUnit).toLong().coerceAtLeast(1L)
+    val digits = converted.toString()
+    val formatted = buildString {
+        for (i in digits.indices) {
+            append(digits[i])
+            val remaining = digits.length - 1 - i
+            if (remaining > 0 && remaining % 3 == 0) {
+                append('.')
+            }
+        }
+    }
+    val base = "$formatted ${currency.symbol}"
+    return if (type == ListingType.RENT) "$base / ay" else base
+}
