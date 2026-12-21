@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mekan360 — E-posta Doğrulama</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #F6F5F2;
+      color: #18181B;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      background: #FFFFFF;
+      border: 1px solid #E4E4E7;
+      border-radius: 16px;
+      max-width: 420px;
+      width: 100%;
+      padding: 40px 32px;
+      text-align: center;
+      box-shadow: 0 8px 30px rgba(24, 24, 27, 0.06);
+    }
+    .brand {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      margin-bottom: 28px;
+    }
+    .brand span { color: #C8553D; }
+    .icon {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      margin: 0 auto 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 30px;
+      font-weight: 700;
+      background-color: #ECFDF5;
+      color: #15803D;
+    }
+    .icon.error {
+      background-color: #FEF2F2;
+      color: #B91C1C;
+    }
+    h1 {
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.4px;
+      margin-bottom: 10px;
+    }
+    p {
+      font-size: 15px;
+      line-height: 1.55;
+      color: #71717A;
+      margin-bottom: 24px;
+    }
+    .badge {
+      display: inline-block;
+      background-color: #18181B;
+      color: #FFFFFF;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 10px 20px;
+      border-radius: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">Mekan<span>360</span></div>
+    <div id="icon" class="icon">✓</div>
+    <h1 id="title">E-posta Adresiniz Doğrulandı!</h1>
+    <p id="message">
+      Hesabınız başarıyla onaylandı. Artık <strong>Mekan360</strong> mobil uygulamasına dönüp e-posta ve şifrenizle giriş yapabilirsiniz.
+    </p>
+    <div id="badge" class="badge">Bu sekmeyi güvenle kapatabilirsiniz</div>
+  </div>
+
+  <script>
+    // Supabase hata döndürdüyse (ör. süresi dolmuş bağlantı) kullanıcıya anlamlı mesaj göster
+    const hash = window.location.hash.substring(1);
+    const params = new URLSearchParams(hash || window.location.search);
+    if (params.get("error") || params.get("error_description")) {
+      const icon = document.getElementById("icon");
+      icon.textContent = "!";
+      icon.classList.add("error");
+      document.getElementById("title").textContent = "Doğrulama Bağlantısı Geçersiz";
+      document.getElementById("message").textContent =
+        "Bu doğrulama bağlantısının süresi dolmuş veya daha önce kullanılmış olabilir. Lütfen uygulamadan tekrar deneyin.";
+      document.getElementById("badge").textContent = "Mekan360 Uygulamasına Dön";
+    }
+  </script>
+</body>
+</html>
