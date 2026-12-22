@@ -39,11 +39,39 @@ import com.mekan360.app.model.parseTourRooms
 import com.mekan360.app.ui.components.LocalUriImage
 import com.mekan360.app.ui.theme.*
 import java.util.Locale
+import java.util.UUID
+
+private const val MAX_LISTING_PHOTOS = 30
 
 private val roomOptions = listOf("1+1", "2+1", "3+1", "4+1", "Diğer")
 private val propertyTypeOptions = listOf("Daire", "Villa", "Arsa", "Ofis")
 private val heatingOptions = listOf("Doğalgaz (Kombi)", "Merkezi", "Yerden Isıtma", "Klima", "Soba", "Yok")
-private val tourRoomOptions = listOf("Salon", "Mutfak", "Yatak Odası", "Banyo", "Balkon")
+
+private val tourRoomPresetRow1 = listOf(
+    "Salon",
+    "Mutfak",
+    "Yatak Odası",
+    "Çocuk Odası",
+    "Çalışma Odası",
+    "Oturma Odası",
+    "Antre / Koridor"
+)
+
+private val tourRoomPresetRow2 = listOf(
+    "Banyo",
+    "Tuvalet (WC)",
+    "Balkon",
+    "Teras",
+    "Giyinme Odası",
+    "Bahçe",
+    "Depo / Kiler"
+)
+
+private data class TourRoomDraft(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val photoUri: String? = null
+)
 
 @Composable
 fun AddListingScreen(
@@ -173,44 +201,50 @@ fun AddListingScreen(
     }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = MAX_LISTING_PHOTOS)
     ) { uris ->
         if (uris.isNotEmpty()) {
             val newUris = uris.map { it.toString() }
-            selectedPhotoUris = (selectedPhotoUris + newUris).distinct().take(10)
+            selectedPhotoUris = (selectedPhotoUris + newUris).distinct().take(MAX_LISTING_PHOTOS)
         }
     }
 
     val initialTourRooms = remember(initialListing?.id) {
         parseTourRooms(initialListing?.tour360Url, fallbackToDemo = false)
     }
-    val allTourRoomChips = remember(initialTourRooms) {
-        (tourRoomOptions + initialTourRooms.map { it.name }).distinct()
-    }
     var has360Tour by remember(initialListing?.id) {
         mutableStateOf(initialListing?.has360Tour ?: false)
     }
-    var selectedTourRooms by remember(initialListing?.id) {
+    var tourRoomDrafts by remember(initialListing?.id) {
         mutableStateOf(
-            initialTourRooms.map { it.name }.toSet().ifEmpty { setOf("Salon", "Mutfak") }
+            if (initialTourRooms.isNotEmpty()) {
+                initialTourRooms.map { TourRoomDraft(name = it.name, photoUri = it.imageUrl) }
+            } else {
+                listOf(
+                    TourRoomDraft(name = "Salon"),
+                    TourRoomDraft(name = "Mutfak")
+                )
+            }
         )
     }
-    var tourRoomPhotos by remember(initialListing?.id) {
-        mutableStateOf(initialTourRooms.associate { it.name to it.imageUrl })
-    }
-    var pendingTourPhotoRoom by remember { mutableStateOf<String?>(null) }
+    var pendingTourPhotoRoomId by remember { mutableStateOf<String?>(null) }
+    var showAddCustomRoomDialog by remember { mutableStateOf(false) }
+    var renamingRoomDraft by remember { mutableStateOf<TourRoomDraft?>(null) }
+
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val displayedError = errorMessage ?: serverError
 
     val tourPhotoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        val targetRoom = pendingTourPhotoRoom
-        if (uri != null && targetRoom != null) {
-            tourRoomPhotos = tourRoomPhotos + (targetRoom to uri.toString())
+        val targetId = pendingTourPhotoRoomId
+        if (uri != null && targetId != null) {
+            tourRoomDrafts = tourRoomDrafts.map { draft ->
+                if (draft.id == targetId) draft.copy(photoUri = uri.toString()) else draft
+            }
             errorMessage = null
         }
-        pendingTourPhotoRoom = null
+        pendingTourPhotoRoomId = null
     }
 
     val inputColors = OutlinedTextFieldDefaults.colors(
@@ -314,9 +348,7 @@ fun AddListingScreen(
                             }
 
                             val missingTourRooms = if (has360Tour) {
-                                allTourRoomChips.filter {
-                                    it in selectedTourRooms && tourRoomPhotos[it].isNullOrBlank()
-                                }
+                                tourRoomDrafts.filter { it.photoUri.isNullOrBlank() }.map { it.name }
                             } else {
                                 emptyList()
                             }
@@ -346,22 +378,22 @@ fun AddListingScreen(
                                     errorMessage = "Kat bilgisini girin."
                                 }
 
-                                has360Tour && selectedTourRooms.isEmpty() -> {
-                                    errorMessage = "360° tur için en az 1 oda seçin veya 360° turu kapatın."
+                                has360Tour && tourRoomDrafts.isEmpty() -> {
+                                    errorMessage = "360° tur için en az 1 oda ekleyin veya 360° turu kapatın."
                                 }
 
                                 has360Tour && missingTourRooms.isNotEmpty() -> {
-                                    errorMessage = "360° tur için fotoğraf yüklemeniz gerekiyor (${missingTourRooms.joinToString(", ")}). Fotoğraf eklemeyecekseniz 360° turu kapatın."
+                                    errorMessage = "360° tur için fotoğraf yüklemeniz gerekiyor (${missingTourRooms.joinToString(", ")}). Fotoğraf eklemeyecekseniz odayı kaldırın veya 360° turu kapatın."
                                 }
 
                                 else -> {
                                     errorMessage = null
                                     onClearError()
-                                    val orderedRooms = allTourRoomChips
-                                        .filter { it in selectedTourRooms }
-                                        .mapNotNull { roomName ->
-                                            tourRoomPhotos[roomName]?.let { uri -> TourRoom(roomName, uri) }
+                                    val orderedRooms = tourRoomDrafts.mapNotNull { draft ->
+                                        draft.photoUri?.takeIf { it.isNotBlank() }?.let { uri ->
+                                            TourRoom(draft.name.trim(), uri)
                                         }
+                                    }
                                     val encodedTour360 = if (!has360Tour) {
                                         null
                                     } else {
@@ -829,7 +861,7 @@ fun AddListingScreen(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "En fazla 10 fotoğraf eklenebilir",
+                            text = "En fazla $MAX_LISTING_PHOTOS fotoğraf eklenebilir",
                             fontSize = 12.sp,
                             color = TextMuted
                         )
@@ -906,198 +938,77 @@ fun AddListingScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // 360° Sanal Tur bölümü
-            Surface(
-                color = SurfaceMuted,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, BorderSubtle),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "360° Sanal Tur",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TextMain
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "İlan için panoramik oda gezintisi ekle",
-                                fontSize = 12.sp,
-                                color = TextMuted
-                            )
-                        }
-
-                        Switch(
-                            checked = has360Tour,
-                            onCheckedChange = {
-                                has360Tour = it
-                                errorMessage = null
-                            },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = BrandTerracotta
-                            )
-                        )
-                    }
-
-                    if (has360Tour) {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = "360° görsel eklenecek odalar",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = TextMuted
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            allTourRoomChips.forEach { room ->
-                                val selected = room in selectedTourRooms
-                                Surface(
-                                    onClick = {
-                                        selectedTourRooms = if (selected) {
-                                            selectedTourRooms - room
-                                        } else {
-                                            selectedTourRooms + room
-                                        }
-                                        errorMessage = null
-                                    },
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (selected) BrandInk else BackGroundWhite,
-                                    border = if (selected) null else BorderStroke(
-                                        1.dp,
-                                        BorderSubtle
-                                    )
-                                ) {
-                                    Text(
-                                        text = room,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = if (selected) Color.White else TextMain,
-                                        modifier = Modifier.padding(
-                                            horizontal = 12.dp,
-                                            vertical = 7.dp
-                                        )
-                                    )
-                                }
-                            }
-                        }
-
-                        val activeTourRoomList = allTourRoomChips.filter { it in selectedTourRooms }
-                        if (activeTourRoomList.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = "Odaların 360° / panoramik fotoğrafları (zorunlu)",
-                                fontSize = 12.sp,
-                                color = TextMuted
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                activeTourRoomList.forEach { room ->
-                                    val photoUri = tourRoomPhotos[room]
-                                    Surface(
-                                        color = BackGroundWhite,
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, BorderSubtle),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                if (photoUri != null) {
-                                                    LocalUriImage(
-                                                        uriString = photoUri,
-                                                        contentDescription = "$room 360 fotoğrafı",
-                                                        modifier = Modifier
-                                                            .size(40.dp)
-                                                            .clip(RoundedCornerShape(6.dp))
-                                                    )
-                                                }
-                                                Column {
-                                                    Text(
-                                                        text = room,
-                                                        fontSize = 13.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = TextMain
-                                                    )
-                                                    Text(
-                                                        text = if (photoUri != null) {
-                                                            "360° görsel seçildi"
-                                                        } else {
-                                                            "360° fotoğraf seçilmedi (zorunlu)"
-                                                        },
-                                                        fontSize = 11.sp,
-                                                        color = if (photoUri != null) TextMuted else DangerRed
-                                                    )
-                                                }
-                                            }
-
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Text(
-                                                    text = if (photoUri != null) "Değiştir" else "+ Seç",
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = BrandTerracotta,
-                                                    modifier = Modifier
-                                                        .clickable {
-                                                            pendingTourPhotoRoom = room
-                                                            tourPhotoPickerLauncher.launch(
-                                                                PickVisualMediaRequest(
-                                                                    ActivityResultContracts.PickVisualMedia.ImageOnly
-                                                                )
-                                                            )
-                                                        }
-                                                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                                                )
-                                                if (photoUri != null) {
-                                                    Text(
-                                                        text = "×",
-                                                        fontSize = 16.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = TextMuted,
-                                                        modifier = Modifier
-                                                            .clickable {
-                                                                tourRoomPhotos = tourRoomPhotos - room
-                                                            }
-                                                            .padding(horizontal = 4.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+            // 360° Sanal Tur bölümü (dinamik ve sınırsız oda ekleme)
+            VirtualTourRoomsSection(
+                has360Tour = has360Tour,
+                rooms = tourRoomDrafts,
+                onToggle360Tour = { enabled ->
+                    has360Tour = enabled
+                    errorMessage = null
+                },
+                onAddPresetRoom = { baseName ->
+                    tourRoomDrafts = appendNumberedTourRoom(tourRoomDrafts, baseName)
+                    errorMessage = null
+                },
+                onOpenCustomRoomDialog = {
+                    showAddCustomRoomDialog = true
+                },
+                onPickPhoto = { roomId ->
+                    pendingTourPhotoRoomId = roomId
+                    tourPhotoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                onRenameRoom = { draft ->
+                    renamingRoomDraft = draft
+                },
+                onMoveRoom = { fromIndex, toIndex ->
+                    if (toIndex in tourRoomDrafts.indices) {
+                        tourRoomDrafts = tourRoomDrafts.toMutableList().apply {
+                            val item = removeAt(fromIndex)
+                            add(toIndex, item)
                         }
                     }
+                },
+                onRemoveRoom = { roomId ->
+                    tourRoomDrafts = tourRoomDrafts.filterNot { it.id == roomId }
+                    errorMessage = null
                 }
-            }
+            )
 
             Spacer(modifier = Modifier.height(24.dp))
         }
+    }
+
+    if (showAddCustomRoomDialog) {
+        TourRoomNameDialog(
+            title = "Özel 360° Oda Ekle",
+            initialName = "",
+            confirmLabel = "Ekle",
+            placeholder = "Örn. Ebeveyn Banyosu, Kış Bahçesi, Çatı Katı",
+            onDismiss = { showAddCustomRoomDialog = false },
+            onConfirm = { customName ->
+                tourRoomDrafts = appendNumberedTourRoom(tourRoomDrafts, customName)
+                errorMessage = null
+                showAddCustomRoomDialog = false
+            }
+        )
+    }
+
+    renamingRoomDraft?.let { target ->
+        TourRoomNameDialog(
+            title = "Oda Adını Düzenle",
+            initialName = target.name,
+            confirmLabel = "Kaydet",
+            placeholder = "Oda adını girin",
+            onDismiss = { renamingRoomDraft = null },
+            onConfirm = { newName ->
+                tourRoomDrafts = tourRoomDrafts.map { draft ->
+                    if (draft.id == target.id) draft.copy(name = newName) else draft
+                }
+                renamingRoomDraft = null
+            }
+        )
     }
 
     if (showProvincePicker) {
@@ -1157,6 +1068,359 @@ fun AddListingScreen(
             }
         )
     }
+}
+
+@Composable
+private fun VirtualTourRoomsSection(
+    has360Tour: Boolean,
+    rooms: List<TourRoomDraft>,
+    onToggle360Tour: (Boolean) -> Unit,
+    onAddPresetRoom: (String) -> Unit,
+    onOpenCustomRoomDialog: () -> Unit,
+    onPickPhoto: (String) -> Unit,
+    onRenameRoom: (TourRoomDraft) -> Unit,
+    onMoveRoom: (Int, Int) -> Unit,
+    onRemoveRoom: (String) -> Unit
+) {
+    Surface(
+        color = SurfaceMuted,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, BorderSubtle),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "360° Sanal Tur",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextMain
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "İstediğiniz kadar oda ve 360° fotoğraf ekleyin",
+                        fontSize = 12.sp,
+                        color = TextMuted
+                    )
+                }
+
+                Switch(
+                    checked = has360Tour,
+                    onCheckedChange = onToggle360Tour,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = BrandTerracotta
+                    )
+                )
+            }
+
+            if (has360Tour) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Oda ekle (tekrar dokunarak çoğalt)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextMuted
+                    )
+                    Surface(
+                        onClick = onOpenCustomRoomDialog,
+                        shape = RoundedCornerShape(8.dp),
+                        color = BrandTerracotta
+                    ) {
+                        Text(
+                            text = "+ Özel Oda",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                TourPresetChipRow(
+                    presets = tourRoomPresetRow1,
+                    rooms = rooms,
+                    onAddPresetRoom = onAddPresetRoom
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                TourPresetChipRow(
+                    presets = tourRoomPresetRow2,
+                    rooms = rooms,
+                    onAddPresetRoom = onAddPresetRoom
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = if (rooms.isEmpty()) {
+                        "Henüz 360° oda eklenmedi"
+                    } else {
+                        "Eklenen 360° odalar (${rooms.size}) — fotoğraf zorunlu"
+                    },
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextMuted
+                )
+
+                if (rooms.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rooms.forEachIndexed { index, draft ->
+                            TourRoomDraftCard(
+                                draft = draft,
+                                canMoveUp = index > 0,
+                                canMoveDown = index < rooms.lastIndex,
+                                onPickPhoto = { onPickPhoto(draft.id) },
+                                onRename = { onRenameRoom(draft) },
+                                onMoveUp = { onMoveRoom(index, index - 1) },
+                                onMoveDown = { onMoveRoom(index, index + 1) },
+                                onRemove = { onRemoveRoom(draft.id) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TourPresetChipRow(
+    presets: List<String>,
+    rooms: List<TourRoomDraft>,
+    onAddPresetRoom: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        presets.forEach { preset ->
+            val count = countRoomsByBaseName(rooms, preset)
+            val isAdded = count > 0
+            Surface(
+                onClick = { onAddPresetRoom(preset) },
+                shape = RoundedCornerShape(8.dp),
+                color = if (isAdded) BrandInk else BackGroundWhite,
+                border = if (isAdded) null else BorderStroke(1.dp, BorderSubtle)
+            ) {
+                Text(
+                    text = if (isAdded) "+ $preset ($count)" else "+ $preset",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isAdded) Color.White else TextMain,
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TourRoomDraftCard(
+    draft: TourRoomDraft,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onPickPhoto: () -> Unit,
+    onRename: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onRemove: () -> Unit
+) {
+    val hasPhoto = !draft.photoUri.isNullOrBlank()
+    Surface(
+        color = BackGroundWhite,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, BorderSubtle),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                if (hasPhoto) {
+                    LocalUriImage(
+                        uriString = draft.photoUri.orEmpty(),
+                        contentDescription = "${draft.name} 360 fotoğrafı",
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                    )
+                }
+                Column(modifier = Modifier.clickable { onRename() }) {
+                    Text(
+                        text = draft.name,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextMain
+                    )
+                    Text(
+                        text = if (hasPhoto) {
+                            "360° görsel seçildi · Adı düzenlemek için dokun"
+                        } else {
+                            "360° fotoğraf seçilmedi (zorunlu)"
+                        },
+                        fontSize = 11.sp,
+                        color = if (hasPhoto) TextMuted else DangerRed
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (canMoveUp) {
+                    Text(
+                        text = "↑",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextMuted,
+                        modifier = Modifier
+                            .clickable { onMoveUp() }
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                    )
+                }
+                if (canMoveDown) {
+                    Text(
+                        text = "↓",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextMuted,
+                        modifier = Modifier
+                            .clickable { onMoveDown() }
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                    )
+                }
+                Text(
+                    text = if (hasPhoto) "Değiştir" else "+ Seç",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = BrandTerracotta,
+                    modifier = Modifier
+                        .clickable { onPickPhoto() }
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                )
+                Text(
+                    text = "×",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextMuted,
+                    modifier = Modifier
+                        .clickable { onRemove() }
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TourRoomNameDialog(
+    title: String,
+    initialName: String,
+    confirmLabel: String,
+    placeholder: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var roomName by remember(initialName) { mutableStateOf(initialName) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = BackGroundWhite,
+        title = {
+            Text(
+                text = title,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextMain
+            )
+        },
+        text = {
+            OutlinedTextField(
+                value = roomName,
+                onValueChange = { roomName = it.take(36) },
+                placeholder = { Text(placeholder, fontSize = 13.sp, color = TextMuted) },
+                singleLine = true,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val cleaned = roomName.trim()
+                    if (cleaned.isNotEmpty()) onConfirm(cleaned)
+                },
+                enabled = roomName.isNotBlank()
+            ) {
+                Text(confirmLabel, color = BrandTerracotta, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("İptal", color = TextMuted)
+            }
+        }
+    )
+}
+
+private fun countRoomsByBaseName(rooms: List<TourRoomDraft>, baseName: String): Int {
+    val numberedRegex = Regex("^${Regex.escape(baseName)}\\s+\\d+$", RegexOption.IGNORE_CASE)
+    return rooms.count { draft ->
+        draft.name.equals(baseName, ignoreCase = true) || numberedRegex.matches(draft.name)
+    }
+}
+
+private fun appendNumberedTourRoom(
+    current: List<TourRoomDraft>,
+    rawBaseName: String
+): List<TourRoomDraft> {
+    val baseName = rawBaseName.trim()
+    if (baseName.isEmpty()) return current
+
+    val numberedRegex = Regex("^${Regex.escape(baseName)}\\s+(\\d+)$", RegexOption.IGNORE_CASE)
+    val exactIndex = current.indexOfFirst { it.name.equals(baseName, ignoreCase = true) }
+    val existingNumbers = current.mapNotNull { draft ->
+        numberedRegex.matchEntire(draft.name)?.groupValues?.get(1)?.toIntOrNull()
+    }
+
+    if (exactIndex == -1 && existingNumbers.isEmpty()) {
+        return current + TourRoomDraft(name = baseName)
+    }
+
+    val updatedList = current.toMutableList()
+    var maxNumber = existingNumbers.maxOrNull() ?: 0
+
+    if (exactIndex != -1) {
+        val renamedNum = if (1 !in existingNumbers) 1 else maxNumber + 1
+        updatedList[exactIndex] = updatedList[exactIndex].copy(name = "$baseName $renamedNum")
+        maxNumber = maxOf(maxNumber, renamedNum)
+    }
+
+    updatedList.add(TourRoomDraft(name = "$baseName ${maxNumber + 1}"))
+    return updatedList
 }
 
 @Composable
