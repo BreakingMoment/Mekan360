@@ -211,7 +211,7 @@ sequenceDiagram
     actor A as Alici (USER)
     actor S as Satici (ADMIN)
     participant Detail as ListingDetailScreen
-    participant Create as CreateAppointmentScreen
+    participant FormUI as CreateAppointmentScreen
     participant ListUI as AppointmentsScreen
     participant VM as AppointmentViewModel
     participant Repo as AppointmentRepository
@@ -220,13 +220,13 @@ sequenceDiagram
     A->>Detail: Ilan detayini acar
     Detail->>DB: Listing verisini getir
     DB-->>Detail: Ilan detaylari (satici telefonu gizli)
-    A->>Create: Randevu olusturma ekranina gecer ve talep gonderir
-    Create->>VM: createAppointment(listingId, date, note)
+    A->>FormUI: Randevu olusturma ekranina gecer ve talep gonderir
+    FormUI->>VM: createAppointment(listingId, date, note)
     VM->>Repo: createRequest(appointment)
     Repo->>DB: Kayit ekle (status = PENDING)
     DB-->>Repo: Olusturuldu
     Repo-->>VM: Success
-    VM-->>Create: Talep alindi bilgisi
+    VM-->>FormUI: Talep alindi bilgisi
 
     S->>ListUI: Gelen randevu taleplerini acar
     ListUI->>VM: loadAppointments()
