@@ -1,0 +1,61 @@
+name: Android CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-test-lint:
+    name: Build, Unit Test & Lint
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: JDK 17 kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Gradle kurulumu ve önbellek
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Örnek local.properties kopyala
+        run: |
+          if [ ! -f local.properties ]; then
+            cp local.properties.example local.properties
+          fi
+
+      - name: gradlew çalıştırma izni ver
+        run: chmod +x gradlew
+
+      - name: Birim testlerini çalıştır
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Lint (statik analiz) çalıştır
+        run: ./gradlew lintDebug --stacktrace
+
+      - name: Birim test raporlarını yükle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: mobile/app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+
+      - name: Lint raporunu yükle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: mobile/app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore
