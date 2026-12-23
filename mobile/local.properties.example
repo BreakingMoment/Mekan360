@@ -1,0 +1,7 @@
+# Android SDK yolu (Android Studio projeyi acinca otomatik ekler)
+# sdk.dir=/path/to/Android/Sdk
+
+# Supabase proje yapilandirmasi
+# Gercek degerleri yalnizca yerel local.properties dosyasina yazin, bu dosyayi degistirmeyin.
+SUPABASE_URL=
+SUPABASE_ANON_KEY=
