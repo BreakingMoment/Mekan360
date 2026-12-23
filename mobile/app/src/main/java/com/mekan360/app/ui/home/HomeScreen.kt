@@ -117,12 +117,19 @@ fun HomeScreen(
 
     val isAdmin = userRole == UserRole.ADMIN
 
+    LaunchedEffect(isAdmin) {
+        if (isAdmin) {
+            showOnlyFavorites = false
+        }
+    }
+
     val filteredListings = remember(
         searchQuery,
         selectedFilter,
         sortPriceAsc,
         effectiveFavoriteIds,
         showOnlyFavorites,
+        isAdmin,
         listings,
         minPriceText,
         maxPriceText,
@@ -149,7 +156,7 @@ fun HomeScreen(
                     HomeFilter.TOUR_360 -> item.has360Tour
                 }
 
-                val matchesFavorite = !showOnlyFavorites || item.id in effectiveFavoriteIds
+                val matchesFavorite = isAdmin || !showOnlyFavorites || item.id in effectiveFavoriteIds
 
                 val displayPrice = (item.priceValue / currency.tlPerUnit).toLong().coerceAtLeast(1L)
                 val matchesMinPrice = minPrice == null || displayPrice >= minPrice
@@ -545,30 +552,33 @@ fun HomeScreen(
                                 listing = listing,
                                 currency = currency,
                                 isFavorite = isFav,
+                                showFavoriteButton = !isAdmin,
                                 onFavoriteToggle = {
-                                    if (isGuest) {
-                                        showGuestLoginDialog = true
-                                    } else {
-                                        val wasFav = isFav
-                                        if (onFavoriteToggle != null) {
-                                            onFavoriteToggle(listing.id)
+                                    if (!isAdmin) {
+                                        if (isGuest) {
+                                            showGuestLoginDialog = true
                                         } else {
-                                            localFavoriteIds = if (wasFav) {
-                                                localFavoriteIds - listing.id
+                                            val wasFav = isFav
+                                            if (onFavoriteToggle != null) {
+                                                onFavoriteToggle(listing.id)
                                             } else {
-                                                localFavoriteIds + listing.id
-                                            }
-                                        }
-                                        coroutineScope.launch {
-                                            snackbarHostState.currentSnackbarData?.dismiss()
-                                            snackbarHostState.showSnackbar(
-                                                message = if (wasFav) {
-                                                    "İlan favorilerden çıkarıldı."
+                                                localFavoriteIds = if (wasFav) {
+                                                    localFavoriteIds - listing.id
                                                 } else {
-                                                    "İlan favorilerinize eklendi ♥"
-                                                },
-                                                duration = SnackbarDuration.Short
-                                            )
+                                                    localFavoriteIds + listing.id
+                                                }
+                                            }
+                                            coroutineScope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                snackbarHostState.showSnackbar(
+                                                    message = if (wasFav) {
+                                                        "İlan favorilerden çıkarıldı."
+                                                    } else {
+                                                        "İlan favorilerinize eklendi ♥"
+                                                    },
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                            }
                                         }
                                     }
                                 },
@@ -928,6 +938,7 @@ private fun ListingCard(
     listing: Listing,
     currency: AppCurrency,
     isFavorite: Boolean,
+    showFavoriteButton: Boolean = true,
     onFavoriteToggle: () -> Unit,
     onClick: () -> Unit
 ) {
@@ -996,21 +1007,23 @@ private fun ListingCard(
                     }
                 }
 
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(12.dp)
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(BackGroundWhite.copy(alpha = 0.92f))
-                        .clickable { onFavoriteToggle() }
-                ) {
-                    Text(
-                        text = if (isFavorite) "♥" else "♡",
-                        fontSize = 18.sp,
-                        color = if (isFavorite) BrandTerracotta else BrandInk
-                    )
+                if (showFavoriteButton) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(12.dp)
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(BackGroundWhite.copy(alpha = 0.92f))
+                            .clickable { onFavoriteToggle() }
+                    ) {
+                        Text(
+                            text = if (isFavorite) "♥" else "♡",
+                            fontSize = 18.sp,
+                            color = if (isFavorite) BrandTerracotta else BrandInk
+                        )
+                    }
                 }
             }
 
